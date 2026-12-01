@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.1] - 2026-12-01
+
+### Changed
+
+- **Delegate and parent output formatting (`lib/ref.mjs`, `auto-build-rules.md`):** Added an `Output format` section to `auto-build-rules.md` (`t3-auto-build ref rules`) with compact, consistent reply skeletons for Triage, Builder, Fixer (`Before` / `Fix` / `After`), Tester, and Auditor (`VERDICT:` on line 2), plus a 1-line mid-run wave progress rule and a top-loaded Step 7 parent report layout with a Markdown `Model Trace` table. The skill's Step 7 now points to this layout.
+- **Delegate input (`auto-build-rules.md`):** Handoff Packets follow one fixed field order. Contracts state only what the task asks, with orchestrator additions marked `Decided:`. Builders build only the task and contract. Auditors get evidence, not the orchestrator's opinions. Delegates name their model id, and the Model Trace always records the dispatched id, logging a real model swap as a substitution. The isolation rules name `agy` as the Antigravity CLI.
+- **README workflow diagram:** redrawn in plain words, with the blind tester, the L0 self-check and the stop-and-resume path after 2 failed fix rounds.
+- **Updating from 3.0.0:** `upgrade` on a schema 3 config now says to re-run `init`, and the README explains it. Re-running `init` refreshes the skill, rules file and core files and keeps your plans.
+- **Core communication rules (`core/CLAUDE.md`):** Tightened `Communication Style` to skip tool-call narration and code restatements, and to use compact Markdown tables for multi-item comparisons or summaries.
+
 ## [3.0.0] - 2026-12-01
 
 Version 3.0.0 cuts the `$auto-build` skill context by over 70%, replaces multi-step startup checks with a single `preflight` command, and adds live quota-aware routing so work automatically avoids low-quota pools. It also introduces schema v3 configs with `catalog.overrides.json`, a local run ledger with `stats`, self-healing `doctor --fix`, and stricter safety guards.
@@ -248,6 +258,7 @@ See [Migrating from v1](README.md#migrating-from-v1).
 - Hardened the recursive `rm` guard, cooldown handling, the pre-compact state boundary and
   `sync-models --force`.
 
+[3.0.1]: https://github.com/mirceas94/T3-auto-build/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/mirceas94/T3-auto-build/compare/v2.2.0...v3.0.0
 [2.2.0]: https://github.com/mirceas94/T3-auto-build/compare/v2.1.2...v2.2.0
 [2.1.2]: https://github.com/mirceas94/T3-auto-build/compare/v2.1.1...v2.1.2

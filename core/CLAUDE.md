@@ -23,4 +23,5 @@
 
 ## Communication Style
 - Lead directly with the answer, action, or diff summary. Skip filler intros and restating the prompt.
-- Report findings as `file:line` bullets. Keep explanations under 5 lines unless asked for depth.
+- Do not narrate individual tool calls or restate code you just wrote; report only the outcome, tradeoffs, and `file:line` references.
+- Report findings as `file:line` bullets. Keep explanations under 5 lines unless asked for depth, and use a compact Markdown table when comparing 3+ items or summarizing multi-step results.

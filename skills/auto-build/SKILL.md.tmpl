@@ -42,7 +42,7 @@ State .claude/auto-build-state.json (`ref state`, gitignored): save per wave; --
 1 Triage (Tier 1 low; give it rules file): cache .claude/repo-profile.md (test/lint, conventions, isolation). REPO_BRIEF: files+lines, interfaces+callers, commands, level, shape. L0 1 file <20 lines (copy/CSS/rename), no logic/security risk; L1 contained; L2 multi-file; L3 auth/security/payments/DB/concurrency/crypto + rules-file triggers.
     - `Shape A` Builder: `{{firstBuilderA}}`
     - `Shape B` Builder: `{{firstBuilderB}}`
-Pass brief; every Handoff Packet: owned files, files to read, contract, exit check, role+isolation rules ({{rulesPath}}).
+Read rules file first. Pass brief; every Handoff Packet: owned files, files to read, contract, exit check, role+isolation rules ({{rulesPath}}).
 
 2 Plan (L2/L3): Architect high (budget medium): disjoint waves, contracts (shared: wave 1; parallel builders change them only if you decide), edge cases, tests. L3 Cross-Check: medium opposite-provider Architect (not budget/one-provider).
 
@@ -55,4 +55,4 @@ Pass brief; every Handoff Packet: owned files, files to read, contract, exit che
 
 6 Fix failures/BLOCKERs, max 2 rounds: R1 Builder (brief, diff, blockers, failures): medium (L3 high, budget low, one-liner Tier 1). R2/repeated error/regression: Architect high (budget Tier 2 medium) root-causes first. Rerun 3.5+5. After R2: your <=10-line micro-patch only if logged in Model Trace + Step 5 re-verified; else save state, stop.
 
-7 --commit only if tests+audit pass: run files, COMMIT_MSG, no --no-verify/amend. Optional `trace record` (ref state). Report: level/shape/flags, files/commit, tests, verdict+NITs, Model Trace (step, provider, model, effort, locks, failovers), `Not checked:` + assumptions.
+7 --commit only if tests+audit pass: run files, COMMIT_MSG, no --no-verify/amend. Optional `trace record` (ref state). Report (layout: rules file Output format): level/shape/flags, files/commit, tests, verdict+NITs, Model Trace (step, provider, model, effort, locks, failovers), `Not checked:` + assumptions.
