@@ -116,7 +116,7 @@ test('getReference renders every topic with this installation\'s paths and model
   assert.match(text.state, /^## Run state/);
   assert.ok(text.state.includes(`${base}/${LEDGER_FILE}`));
   assert.match(text.rules, /## Output format/);
-  for (const marker of ['Delegates (all roles):', 'Builder:', 'Fixer:', 'Tester:', 'Auditor (<=15 lines):', 'Parent (mid-run):', 'Parent (Step 7 report):', 'Step | Provider | Model | Effort | Notes', 'Handoff Packet order:', 'Decided: <choice> (why)', 'Auditor packet: evidence only', 'Builder: build only the task and the contract', 'Model used: <model id>', 'claude, codex or agy', 'Model check: the Model Trace records the dispatched model id']) {
+  for (const marker of ['Delegates (all roles):', 'Builder:', 'Fixer:', 'Status: DONE|DONE_WITH_CONCERNS|BLOCKED|NEEDS_CONTEXT', 'Scoped re-audit', 'Tester:', 'Auditor (<=15 lines):', 'Parent (mid-run):', 'Parent (Step 7 report):', 'Step | Provider | Model | Effort | Notes', 'Handoff Packet order:', 'Decided: <choice> (why)', 'Auditor packet: evidence only', 'Builder: build only the task and the contract', 'Model used: <model id>', 'claude, codex or agy', 'Model check: the Model Trace records the dispatched model id']) {
     assert.ok(text.rules.includes(marker), marker);
   }
   assert.ok(text.all.includes(`Config: \`${base}/auto-build.config.json\``));

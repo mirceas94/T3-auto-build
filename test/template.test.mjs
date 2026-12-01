@@ -84,6 +84,7 @@ test('orchestration rules are in the skill and detailed in ref rules', (t) => {
     [/Send the task, only run's `git diff -U5`/, /Auditor: check the task as given.*missing, unrequested or wrongly built/],
     [/or quoted unmet requirement/, /unmet or wrongly built requirement is a BLOCKER: quote it/],
     [/Resolve `UNVERIFIED:` \(rules file\) before accepting APPROVED/, /Still unsettled: list it under `Not checked:`/],
+    [/Rerun 3\.5\+5 \(scoped\)/, /Scoped re-audit \(after a fix round or micro-patch.*New breakage is a BLOCKER/],
     [/interfaces\+callers/, /marks the rest `unverified`/],
     [/crypto \+ rules-file triggers/, /also L3: changes to untrusted-input parsing, filesystem path resolution, outbound network calls or secret handling/],
   ]) {
@@ -95,6 +96,11 @@ test('orchestration rules are in the skill and detailed in ref rules', (t) => {
     /Fixer \(whoever edits in Step 6, R1 Builder or R2 Architect; plus the Builder line\): before editing, run one command that fails on the exact symptom/,
     /Tester: take expected values from the task.*never recompute them/,
     /Builder claims and justifications are unverified/,
+    /Auditor: scoped re-audit.*check only the fix's changes for new breakage/,
+    /Fixer: line 2 is `Status: DONE\|/,
+    /Builder status \(orchestrator.*do not audit; next ladder entry.*Builder claims/,
+    /Builder: before reporting, read `git diff -- <owned files>`/,
+    /Builder: line 2 is `Status: DONE\|DONE_WITH_CONCERNS\|BLOCKED\|NEEDS_CONTEXT`/,
     /start no subagents or reviewers/,
   ]) assert.match(rules, delegateRule);
   assert.match(rules, /config\.quota\.claudeUsage/);

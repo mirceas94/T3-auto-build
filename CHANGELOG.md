@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.2] - 2026-12-01
+
+### Changed
+
+- **Builder status (`auto-build-rules.md`):** Builders and Fixers now report `Status: DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT` on line 2. A blocked build is not audited: the orchestrator supplies missing context once, then moves down the ladder or stops. Concerns reach the auditor as Builder claims.
+- **Builder self-review:** Builders read the diff of their own files and fix what they find before reporting.
+- **Scoped re-audit:** After a fix round, auditors mark their earlier blockers fixed or not fixed and check the fix's changes instead of the whole diff. Tests and lint still run in full.
+- **Smaller skill:** the Step 7 report line now points to the rules file layout, leaving room under the 6 KiB size budget.
+- **Updating from 3.0.1:** re-run `init` to refresh the skill and rules file. If you edited `auto-build-rules.md`, `init` keeps your copy: merge in `t3-auto-build ref rules`, or use `init --force` (it backs your edited files up first).
+
 ## [3.0.1] - 2026-12-01
 
 ### Changed
@@ -258,6 +268,7 @@ See [Migrating from v1](README.md#migrating-from-v1).
 - Hardened the recursive `rm` guard, cooldown handling, the pre-compact state boundary and
   `sync-models --force`.
 
+[3.0.2]: https://github.com/mirceas94/T3-auto-build/compare/v3.0.1...v3.0.2
 [3.0.1]: https://github.com/mirceas94/T3-auto-build/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/mirceas94/T3-auto-build/compare/v2.2.0...v3.0.0
 [2.2.0]: https://github.com/mirceas94/T3-auto-build/compare/v2.1.2...v2.2.0
