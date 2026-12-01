@@ -486,8 +486,9 @@ State and resuming:
   test failure fixed in the run, or a repeated delegate error. `preflight` prints the last 20 as
   data, and the skill passes them to Triage, Architect and Builders, never to Auditors or the blind
   Tester. Edit or delete the file freely.
-- **Plan file:** L2/L3 runs and `--plan-only` write the accepted plan (waves, contracts, edge cases,
-  tests; at most 25 lines) to `.claude/auto-build-plan.md` (gitignored) and link it in the report,
+- **Plan file:** in L2/L3 runs and `--plan-only`, the Architect writes the plan (waves, contracts,
+  edge cases, tests; at most 40 lines for L2, 60 for L3) to `.claude/auto-build-plan.md`
+  (gitignored) and returns only the path and wave list. The report links the file,
   so it opens in T3's file panel. Edit it, then run `$auto-build --resume` to build your edited
   plan: `preflight` prints `plan: … edited since saved`, and an Architect checks your edit before
   any build. A run that ends `DONE` deletes it.
