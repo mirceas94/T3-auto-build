@@ -18,7 +18,7 @@ Type `$auto-build <task>` in T3 Code to plan, build, test, and review a coding t
 
 | Area | Sections |
 |---|---|
-| **User Guide** | [What you need](#what-you-need) · [Install](#install) · [Your first run](#your-first-run) · [Everyday flags](#everyday-flags) · [FAQ & troubleshooting](#faq--troubleshooting) |
+| **User Guide** | [What you need](#what-you-need) · [Install](#install) · [Your first run](#your-first-run) · [Plan first, then build](#plan-first-then-build) · [Everyday flags](#everyday-flags) · [FAQ & troubleshooting](#faq--troubleshooting) |
 | **Advanced Reference** | [Why & architecture highlights](#advanced-reference) · [Subscription tiers](#subscription-tiers) · [Parent model](#parent-model) · [Cross-hosted overflow](#cross-hosted-overflow) · [Availability checks](#availability-checks) · [Lock rechecks](#lock-rechecks) · [Model drift](#model-drift-safe-by-default) · [Adopting newly released models](#adopting-newly-released-models) · [Catalog overrides](#catalog-overrides) · [Model bans](#model-bans) · [Speed-mode guard](#speed-mode-guard) · [Legacy presets](#legacy-presets) · [Upgrading](#upgrading) · [Migrating from v1](#migrating-from-v1) |
 | **Workflow & CLI** | [auto-build workflow](#auto-build-workflow) · [Starting model](#starting-model) · [CLI](#cli) · [Preflight](#preflight) · [Reference text](#reference-text) · [Run ledger](#run-ledger-and-stats) · [doctor --fix](#doctor---fix) · [Modules](#modules) · [sync-models](#sync-models) · [Quota](#quota) · [Quota readers and pace](#quota-readers-and-pace) · [Cooldown file](#cooldown-file) |
 | **Config, Hooks & Ops** | [Configuration](#configuration) · [What `init` touches](#what-init-touches) · [Hooks](#hooks) · [Known limits](#known-limits) · [Security and privacy](#security-and-privacy) · [Troubleshooting & common gotchas](#troubleshooting--common-gotchas) · [Optional tools](#optional-tools) · [Development](#development) · [Project structure](#project-structure) · [Credits](#credits) · [License](#license) |
@@ -76,6 +76,15 @@ What you will see:
 
 Nothing is committed to Git unless you pass `--commit` (and even then, only after tests and review pass). If a provider hits a quota limit mid-run, progress is saved in `.claude/auto-build-state.json` — run `$auto-build --resume` later to continue where you left off. Starting another `$auto-build` task does not lose it: the previous run's progress and plan move to `.claude/auto-build-saved/<id>/` (the newest 5 are kept), and `$auto-build --resume <id>` picks one back up.
 
+## Plan first, then build
+
+Bigger tasks (levels L2 and L3) get a written plan. By default `$auto-build` does **not** stop to ask for approval: it plans, then builds. If you want to read or change the plan first, do it in two steps:
+
+1. **Plan only:** `$auto-build --plan-only <task>` writes the plan to `.claude/auto-build-plan.md` and stops. No code is edited. The report links the file, and in T3 Code you can open and edit it in the side panel.
+2. **Build it:** run `$auto-build --resume`. It builds the plan, including any edits you made, after a short reviewer check of your changes.
+
+Typing "approved" or "go ahead" in the chat does nothing: only a new `$auto-build` command starts work. Small tasks (L0, L1) have no plan file and just run.
+
 ## Everyday flags
 
 Add any of these right after `$auto-build` (for example, `$auto-build --budget --commit <task>`):
@@ -84,11 +93,11 @@ Add any of these right after `$auto-build` (for example, `$auto-build --budget -
 |---|---|
 | `--fast` | Skip planning, extra edge-case tests and two-model review; use only for small, low-risk changes. |
 | `--strict` | Extra thoroughness: deeper planning, extra edge-case tests, and a two-model review. |
-| `--plan-only` | Write the plan and stop before editing any files. |
+| `--plan-only` | Write the plan to `.claude/auto-build-plan.md` and stop before editing any files. Edit the plan if you like, then `--resume` builds it. See [Plan first, then build](#plan-first-then-build). |
 | `--dry-run` | Show which models would be used without editing your code (still spends a little quota and may write `.claude/repo-profile.md`). |
 | `--budget` | Use lighter models; skip the plan cross-check, extra edge-case tests and two-model review. |
 | `--audit-only` | Test and review your uncommitted changes, and **edit your files** to fix failures or blocking issues (no new build). Commit or back up first. |
-| `--resume [id]` | Pick up an interrupted run (for example, after a quota stop), or a saved earlier run by its id. |
+| `--resume [id]` | Pick up an interrupted run (for example, after a quota stop), build a plan written by `--plan-only`, or pick up a saved earlier run by its id. |
 | `--commit` | Commit the finished changes automatically if the checks pass. Don't combine with `--no-tests` or `--no-audit` if you want both checks. |
 | `--claude-only`, `--codex-only`, `--antigravity-only` | Use only that provider's models for this run. |
 
@@ -442,11 +451,11 @@ flowchart TD
    Without the CLI on `PATH`, the skill reads the availability and cooldown files directly.
 2. **Triage:** write a short `REPO_BRIEF` (using the cached `.claude/repo-profile.md`) that names
    the top callers of changed interfaces and marks the rest `unverified`, then pick the level `L0` to
-   `L3` and work shape `A` (multi-file, UI) or `B` (algorithms, debugging). Each shape has its own
+   `L3` and work shape `A` (multi-file, UI) or `B` (algorithms, debugging). The orchestrator follows Triage's level; only `--fast`, `--strict` and `--budget` change it. Each shape has its own
    capability-ranked Builder, Tester and Auditor ladders. `L3` covers auth, security,
    payments, databases, concurrency and crypto, plus changes to untrusted-input parsing, filesystem
    path resolution, outbound network calls or secret handling.
-3. **Plan** (`L2`/`L3`), cross-checked by another provider on `L3` when available.
+3. **Plan** (`L2`/`L3`): the Architect writes `.claude/auto-build-plan.md` (waves, contracts, edge cases, tests; at most 40 lines for `L2`, 60 for `L3`) and returns only the path and wave list. On `L3` a reviewer from another provider checks it when available. With `--plan-only` the run stops here.
 4. **Build:** `L2`/`L3` run in file-disjoint waves: foundations, core, tests/docs. Builders in a wave
    run in parallel, at most `maxParallelBuilders` at once; the diff guard and exit checks pass before
    the next wave.
@@ -468,6 +477,9 @@ Delegates follow short role rules from `<config dir>/auto-build-rules.md`, insta
 - **Builder:** builds only the task and the contract; an unclear edge case takes the simplest reading and is listed as an assumption. It reads its own diff before reporting `DONE`, `DONE_WITH_CONCERNS`, `BLOCKED` or `NEEDS_CONTEXT`; a blocked build is not audited.
 - **Contract:** holds only what the task asks; anything the orchestrator adds is marked `Decided:`, and auditors get evidence, not the orchestrator's opinions.
 - **Tester:** takes expected values from the task, spec or a worked example, not from the code's logic.
+- **Architect:** writes the plan file in a fixed layout and returns only its path and the wave lines (or the plan itself when it cannot write files).
+- **Plan checker:** reads the plan read-only, on `L3` and whenever you edited the plan, and replies with `BLOCKER:`/`NIT:` bullets or `none`.
+- **Blind Tester and Auditors:** never read the plan file or the lessons file.
 - **All delegates:** start no subagents of their own.
 - **Output format:** each role replies in a fixed short layout (the Auditor puts `VERDICT:` on line 2, Builder and Fixer put `Status:` there), and the final report opens with a one-line headline and ends with a `Model Trace` table. The trace always records the model that was dispatched; a delegate that reports a different model or version is logged as a substitution.
 
@@ -477,7 +489,7 @@ State and resuming:
   `.claude/auto-build-state.json` (`flags`, `completedWaves`, `modifiedFiles`, `remaining`,
   `blockers`, `models`) after each wave or step and keep it gitignored. A run that ends `DONE` deletes it.
 - **Resuming & quota exhaustion:** `$auto-build --resume` restores saved state (newly typed flags
-  win), skips completed waves, and stops if the file is missing or invalid. When quota runs out,
+  win; a saved `--plan-only` is dropped), skips completed waves, and stops if the state file is invalid. With no state file but a plan file, it builds every plan wave. When quota runs out,
   state is saved so you can resume later. If a saved model is no longer in the live ladders
   (locked, retired or a tier change), `preflight` prints `resume: routing changed` and the run
   continues on the live ladders.
