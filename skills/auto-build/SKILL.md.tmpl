@@ -5,7 +5,7 @@ description: Multi-model T3 build/audit.
 Orchestrate via native delegate_task (or T3 ACP); never silently self-edit (except Step 6 micro-patch) or pause to ask. MUST delegate Triage, Architect, Builder, Tester, L1-L3 cross-provider audit (plan-only/dry-run too; skip only per flag/level; cannot: say so); give Model Trace. Delegate's line 1 is `Model used: <model>`; log dispatched effort. Config {{configPath}} (then `t3-auto-build init`).
 
 ## Flags (`t3-auto-build ref flags`)
---fast (cap L1); --strict (force L3); --plan-only (stop after 2); --dry-run (stop after 1, show routing/locks); --audit-only (0,1,5,6 on uncommitted diff); --resume; --commit; --no-audit; --no-tests; --budget (Tier 1/low, mid auditors); --reset-cooldowns; one provider: {{providerFlags}}
+--fast (cap L1); --strict (force L3); --plan-only (stop after 2); --dry-run (stop after 1, show routing/locks); --audit-only (0,1,5,6 on uncommitted diff); --resume [id]; --commit; --no-audit; --no-tests; --budget (Tier 1/low, mid auditors); --reset-cooldowns; one provider: {{providerFlags}}
 
 Follow-up (no $auto-build): answer. L0 tweak: 0, Tier 1 low, 3.5, targeted test/lint. L1-L3: rerun from 0, reuse brief if same targets.
 

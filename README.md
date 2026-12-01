@@ -74,7 +74,7 @@ What you will see:
 - **Tests & review:** It runs your project's tests/linter and reviews the changes for bugs (tiny edits are self-checked).
 - **Final summary:** You get a report of changed files, test results, review verdict, and which models ran each step.
 
-Nothing is committed to Git unless you pass `--commit` (and even then, only after tests and review pass). If a provider hits a quota limit mid-run, progress is saved in `.claude/auto-build-state.json` — run `$auto-build --resume` later to continue where you left off. Resume before starting another `$auto-build` task in this project; a new run overwrites the saved progress.
+Nothing is committed to Git unless you pass `--commit` (and even then, only after tests and review pass). If a provider hits a quota limit mid-run, progress is saved in `.claude/auto-build-state.json` — run `$auto-build --resume` later to continue where you left off. Starting another `$auto-build` task does not lose it: the previous run's progress and plan move to `.claude/auto-build-saved/<id>/` (the newest 5 are kept), and `$auto-build --resume <id>` picks one back up.
 
 ## Everyday flags
 
@@ -88,7 +88,7 @@ Add any of these right after `$auto-build` (for example, `$auto-build --budget -
 | `--dry-run` | Show which models would be used without editing your code (still spends a little quota and may write `.claude/repo-profile.md`). |
 | `--budget` | Use lighter models; skip the plan cross-check, extra edge-case tests and two-model review. |
 | `--audit-only` | Test and review your uncommitted changes, and **edit your files** to fix failures or blocking issues (no new build). Commit or back up first. |
-| `--resume` | Pick up an interrupted run (for example, after a quota stop). |
+| `--resume [id]` | Pick up an interrupted run (for example, after a quota stop), or a saved earlier run by its id. |
 | `--commit` | Commit the finished changes automatically if the checks pass. Don't combine with `--no-tests` or `--no-audit` if you want both checks. |
 | `--claude-only`, `--codex-only`, `--antigravity-only` | Use only that provider's models for this run. |
 
@@ -501,7 +501,7 @@ State and resuming:
 | `--plan-only` | Stop after the plan. |
 | `--dry-run` | Stop after triage and show the routing. |
 | `--audit-only` | Test and audit the uncommitted diff, then fix if needed. |
-| `--resume` | Continue an interrupted run. |
+| `--resume [id]` | Continue an interrupted run, or swap in a saved run by id. |
 | `--commit` | Commit only if the active checks pass. |
 | `--no-audit`, `--no-tests` | Skip the audit / tests. |
 | `--budget` | Cheaper routing; no plan cross-check, blind tests or dual audit. |
@@ -658,6 +658,7 @@ config file or an unreadable cooldown file.
 | `baseline` | `git status --short` lines. |
 | `resume` | `null` without `.claude/auto-build-state.json`; else `valid`, `file` and `state` or `error`. The text output adds `resume: routing changed` when a saved `models` entry is not in the live ladders. |
 | `lessons` | The last 20 `- ` lines of `.claude/auto-build-lessons.md`, cleaned; `[]` without the file. |
+| `saved` | `stashed` and `restored` run ids (or `null`), `error`, and `runs` (newest 5 in `.claude/auto-build-saved/`, each with `remaining` and `plan`). Files move only when `--flags` is passed (the skill's Step 0) and not under `--dry-run`: a run without `--resume` saves the previous run; `--resume <id>` swaps that run back in. |
 | `plan` | `null` without `.claude/auto-build-plan.md`; else `file`, `waves` (count of `- Wave <n>` lines under `## Waves`) and `edited` (changed after the state file was last saved). |
 
 ### Reference text
