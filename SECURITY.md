@@ -150,3 +150,9 @@ A documented guard that fails on a plain, direct form of what it claims to block
   `PATH`: `git` in the project directory, and the formatters
   `biome`, `prettier`, `ruff` or `gofmt` on edited files. These tools can load project configuration,
   and some formatters load project plugins, so treat an untrusted repository accordingly.
+- `preflight` (Step 0, with `--flags`) moves `.claude/auto-build-state.json` and
+  `.claude/auto-build-plan.md` into `.claude/auto-build-saved/` and deletes saved runs past the newest
+  5. It refuses to act when `.claude` or that folder resolves outside the project (a committed link),
+  accepts only the timestamp ids it generates, and replaces a link at a file it writes instead of
+  writing through it. The plan, lessons and state files are project content: `preflight` prints them
+  as data, cleaned of control characters.

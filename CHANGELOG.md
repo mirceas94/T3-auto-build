@@ -28,6 +28,7 @@ All notable changes to this project are documented here. The format follows
 ### Security
 
 - **Git guard:** `git push --mirror` is blocked like `--force`.
+- **Saved runs:** `preflight` never moves or deletes files through a `.claude` or `.claude/auto-build-saved` link that leads out of the project, and replaces a link at a file it writes instead of writing through it.
 
 ### Updating from 3.0.x
 

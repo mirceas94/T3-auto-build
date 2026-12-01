@@ -642,8 +642,10 @@ t3-auto-build preflight --json --flags "--codex-only" --cwd .
 One call for Step 0. It is **not read-only**: like `check-models`, it prunes expired locks, rechecks
 due locks, writes the availability cache and probes when that cache is stale or with `--refresh`. Probes
 spend quota (see the [API billing warning](#availability-checks)). It also runs the
-[quota readers](#quota-readers-and-pace) and writes or lifts threshold locks. It stops on an invalid
-config file or an unreadable cooldown file.
+[quota readers](#quota-readers-and-pace) and writes or lifts threshold locks. With `--flags` (the
+skill's Step 0) and without `--dry-run`, it also moves the previous run's state and plan files into
+`.claude/auto-build-saved/` (or back, for `--resume <id>`) and prunes that folder to the newest 5. It
+stops on an invalid config file or an unreadable cooldown file.
 
 | JSON field | Content |
 |---|---|
@@ -1085,7 +1087,8 @@ see [CONTRIBUTING.md](https://github.com/mirceas94/T3-auto-build/blob/main/CONTR
   hand-edited managed files are skipped with warnings on `init`/`upgrade`, and an edited hook file
   stops the run (`init --force` backs them up to `.bak` and overwrites them).
 - **Keep local runtime state and cache files gitignored:** Per-repo orchestrator state
-  (`.claude/auto-build-state.json`, `.claude/repo-profile.md`) and local cache/lock/backup files
+  (`.claude/auto-build-state.json`, `.claude/auto-build-plan.md`, `.claude/auto-build-lessons.md`,
+  `.claude/repo-profile.md`; `.claude/auto-build-saved/` ignores itself) and local cache/lock/backup files
   (`auto-build-cooldowns.json`, `auto-build-availability.json`, `auto-build-quota.json`, `auto-build-ledger.jsonl`, `*.bak`) are machine-local runtime
   artifacts. Keep them in `.gitignore` so personal cooldowns, availability caches, and in-progress
   wave state are never committed.
