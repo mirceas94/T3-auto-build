@@ -19,6 +19,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Lessons file:** runs may append up to 2 evidence-backed lines to `.claude/auto-build-lessons.md`; `preflight` prints the last 20 as data for Triage, Architect and Builders (never Auditors or the blind Tester).
+- **Resume routing check:** the state file records dispatched `models`; `preflight` prints `resume: routing changed` when one has left the live ladders, and the run continues on the live ladders.
 - **`init --reset-ladders`:** rebuilds `models`, `allowlist` and `ladders` from the current catalog for your saved tiers, after a backup. A rebuild (this or a tier change) now also keeps `telemetry`, `preflight`, `catalogOverrides` and your `retiredModels` entries, and recomputes plan restrictions.
 
 ### Security

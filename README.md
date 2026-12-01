@@ -475,10 +475,17 @@ State and resuming:
 
 - **Resumable state:** Runs that edit code (plus `--plan-only` runs) save
   `.claude/auto-build-state.json` (`flags`, `completedWaves`, `modifiedFiles`, `remaining`,
-  `blockers`) after each wave or step and keep it gitignored. A run that ends `DONE` deletes it.
+  `blockers`, `models`) after each wave or step and keep it gitignored. A run that ends `DONE` deletes it.
 - **Resuming & quota exhaustion:** `$auto-build --resume` restores saved state (newly typed flags
   win), skips completed waves, and stops if the file is missing or invalid. When quota runs out,
-  state is saved so you can resume later.
+  state is saved so you can resume later. If a saved model is no longer in the live ladders
+  (locked, retired or a tier change), `preflight` prints `resume: routing changed` and the run
+  continues on the live ladders.
+- **Lessons:** at the end of a run the skill may append up to 2 lines to
+  `.claude/auto-build-lessons.md` (gitignored), each backed by evidence: a reproduced BLOCKER, a
+  test failure fixed in the run, or a repeated delegate error. `preflight` prints the last 20 as
+  data, and the skill passes them to Triage, Architect and Builders, never to Auditors or the blind
+  Tester. Edit or delete the file freely.
 
 | Flag | Effect |
 |---|---|
@@ -641,7 +648,8 @@ config file or an unreadable cooldown file.
 | `canaries` | Locks to recheck through T3 (none with `--dry-run` in `--flags`). |
 | `warnings` | Advisory text. The [parent model](#parent-model) has a known weekly quota reading under 20%: it suggests `--budget` and never changes the parent. Empty when unknown or no parent is configured. `quota.claudeUsage: false` turns Claude quota off. |
 | `baseline` | `git status --short` lines. |
-| `resume` | `null` without `.claude/auto-build-state.json`; else `valid`, `file` and `state` or `error`. |
+| `resume` | `null` without `.claude/auto-build-state.json`; else `valid`, `file` and `state` or `error`. The text output adds `resume: routing changed` when a saved `models` entry is not in the live ladders. |
+| `lessons` | The last 20 `- ` lines of `.claude/auto-build-lessons.md`, cleaned; `[]` without the file. |
 
 ### Reference text
 
