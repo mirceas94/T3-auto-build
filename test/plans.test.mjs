@@ -104,10 +104,10 @@ test('rosters per tier', () => {
   assert.deepEqual(ids('claude', 'max'), ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2']);
   assert.deepEqual(ids('claude', 'ultra'), ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2']);
   assert.deepEqual(ids('claude', 'team-premium'), ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5']);
-  assert.deepEqual(ids('codex', 'plus'), ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6.2-sol']);
-  for (const id of ['pro-100', 'pro-200', 'pro-500', 'business', 'api']) {
+  for (const id of ['plus', 'pro-100', 'pro-200', 'pro-500', 'business', 'api']) {
     assert.deepEqual(ids('codex', id), ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6-astra', 'gpt-6.2-astra'], id);
   }
+  assert.deepEqual(getTier('codex', 'plus').windows.subCaps, { astra: 'weekly' });
   assert.deepEqual(ids('antigravity', 'free'), ['gemini-4-hydrogen', 'gemini-4-neon']);
   for (const id of ['plus', 'pro-trial']) {
     assert.deepEqual(ids('antigravity', id), ['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon'], id);
@@ -198,6 +198,7 @@ test('slot assignment rotates providers and applies v1 efforts', () => {
   assert.notEqual(first('auditorA'), first('builderA'));
   assert.deepEqual(ladders.tier1, ladders.commandRunner);
   assert.deepEqual(ladders.builderA.slice(0, 3), ['claude-sonnet-5-5', 'gpt-6.2-sol', 'gemini-4-neon']);
+  assert.deepEqual(ladders.testerA.slice(0, 3), ['gpt-6.1-terra', 'gemini-4-neon', 'claude-sonnet-5-5']);
   assert.ok(ladders.architect.filter((e) => !isScarce(parse(e))).every((e) => e.endsWith('@high')));
   for (const slot of ['auditorA', 'auditorB']) {
     assert.ok(ladders[slot][0].endsWith('@high'));

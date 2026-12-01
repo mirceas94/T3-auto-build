@@ -125,7 +125,7 @@ for (const schemaVersion of [3, 2]) test(`syncModels on a v${schemaVersion} conf
   const saved = json(configFile);
   assert.ok(!probed.some((line) => /astra|fable/i.test(line)), probed.join('\n'));
   const listed = Object.values(saved.allowlist).flat().map((m) => m.toLowerCase());
-  assert.ok(!listed.some((m) => /astra|fable|gemini/.test(m)), listed.join(', '));
+  assert.ok(!listed.some((m) => /fable|gemini/.test(m)), listed.join(', '));
   assert.ok(!listed.includes('gpt-6.1-terra'));
   assert.ok(saved.planRestrictedModels.includes('codex:gpt-6-astra'));
   assert.ok(saved.planRestrictedModels.includes('codex:gpt-6.1-terra'));

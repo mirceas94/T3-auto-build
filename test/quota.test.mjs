@@ -346,6 +346,13 @@ test('claude reader writes no session, can be turned off, and parses ANSI + IANA
     + '  Top skills: /auto-build 3%\n  Top MCP servers: t3-code 6%\n', NOW);
   assert.deepEqual(real.map((w) => w.remainingPct), [37, 7]);
 
+  // A window that has not started prints no reset; it must not void the other windows.
+  assert.deepEqual(parseClaudeUsage('Current session: 0% used\n'
+    + 'Current week (all models): 0% used · resets Dec 1, 11am (Europe/Bucharest)\n', NOW), [
+    { provider: 'claude', pool: 'standard', windowMinutes: 300, remainingPct: 100, resetsAt: null },
+    { provider: 'claude', pool: 'standard', windowMinutes: 10080, remainingPct: 100, resetsAt: '2026-12-01T09:00:00.000Z' },
+  ]);
+
   // On: parses ANSI and IANA timezone (Europe/Bucharest is UTC+2 in Nov/Dec).
   const on = await readProviderQuota('claude', { runner, claudeUsage: true, now: NOW });
   assert.equal(called, 1);

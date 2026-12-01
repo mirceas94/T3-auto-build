@@ -136,7 +136,7 @@ npx t3-auto-build@3.0.0 init --claude-tier max --codex-tier plus --antigravity-t
 ```text
 provider    | tier | CLI | models (standard)                                    | scarce overflow                    | max parallel
 claude      | max  | yes | claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5 | claude-fable-5-2                   | 2
-codex       | plus | yes | gpt-6-luna, gpt-6.1-terra, gpt-6.1-sol, gpt-6.2-sol  | -                                  | 1
+codex       | plus | yes | gpt-6-luna, gpt-6.1-terra, gpt-6.1-sol, gpt-6.2-sol  | gpt-6-astra, gpt-6.2-astra         | 1
 antigravity | pro  | yes | gemini-4-hydrogen, gemini-4-neon, gemini-4-carbon    | claude-sonnet-5-5, claude-opus-5-5 | 2
 parent: opus (medium)
 max parallel builders: 5
@@ -181,7 +181,7 @@ tier.
 | codex | `none` | no | – | – | 0 | no Codex subscription selected |
 | codex | `free` | yes | `gpt-6-luna`, `gpt-5.6-terra`, `gpt-5.6-luna` | – | 1 | – |
 | codex | `go` | yes | `gpt-6-luna`, `gpt-5.6-terra`, `gpt-5.6-luna` | – | 1 | – |
-| codex | `plus` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6.2-sol` | – | 1 | – |
+| codex | `plus` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6.2-sol` | `gpt-6-astra`, `gpt-6.2-astra` | 1 | – |
 | codex | `pro-100` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6.2-sol` | `gpt-6-astra`, `gpt-6.2-astra` | 2 | – |
 | codex | `pro-200` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6.2-sol` | `gpt-6-astra`, `gpt-6.2-astra` | 2 | – |
 | codex | `pro-500` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6.2-sol` | `gpt-6-astra`, `gpt-6.2-astra` | 3 | – |
@@ -200,7 +200,9 @@ tier.
 - `api` tiers are billed per token. Their models are excluded (and listed as plan-restricted)
   unless you pass `--allow-usage-credits`.
 - Ladders use native standard models first, interleaving providers. Scarce models come last, as
-  overflow or escalation.
+  overflow or escalation. On Codex `plus`, `gpt-6-astra` and `gpt-6.2-astra` are included in the
+  scarce `astra` overflow pool (rather than standard rotation) due to tight rolling limits
+  (~5–45 local tasks per 5-hour window plus weekly cap).
 
 ### Parent model
 
@@ -699,7 +701,7 @@ Every preset defaults to Claude Sonnet 5.5 at `medium` effort and sets the auto-
 to 35%. Presets ban no models of their own; the [retired list](#model-bans) always applies.
 
 Interactive `init` on a fresh target suggests tiers (Claude `pro`, Codex `plus`, Antigravity `plus`)
-for the `claude`, `codex` and `antigravity` binaries on `PATH`. If you choose `none` everywhere, it
+for the `claude`, `codex` and `agy` (or `antigravity`) binaries on `PATH`. If you choose `none` everywhere, it
 asks for a preset. Provider config folders are only checked for existence. `init --yes` does not
 detect: a fresh install without `--preset` or a tier uses `tri-provider`.
 
@@ -752,7 +754,7 @@ added to `retiredModels`. The new [config keys](#configuration) use their defaul
    npx t3-auto-build@3.0.0 init --claude-tier max --codex-tier pro-200 --antigravity-tier pro
    ```
 
-   Until then no scarce or cross-hosted model is configured.
+   Until then no cross-hosted model or Claude scarce model is configured (Codex `plus` includes scarce `astra` overflow).
 4. Restart T3 Code.
 
 What the v1 conversion changes:
