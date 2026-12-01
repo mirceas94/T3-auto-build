@@ -209,7 +209,8 @@ test('a new run stashes the previous run; --resume <id> swaps it back', async (t
   assert.match(id, /^\d{4}-\d\d-\d\dT/);
   assert.ok(!fs.existsSync(state) && !fs.existsSync(plan), 'moved out');
   assert.equal(fs.readFileSync(path.join(savedDir, '.gitignore'), 'utf8'), '*\n');
-  assert.equal(fs.statSync(path.join(savedDir, id, 'auto-build-plan.md')).mtimeMs, NOW - 120_000, 'mtime kept');
+  // Some Node versions report mtimeMs a hair under the set value (…204.999), so round to the millisecond.
+  assert.equal(Math.round(fs.statSync(path.join(savedDir, id, 'auto-build-plan.md')).mtimeMs), NOW - 120_000, 'mtime kept');
   assert.equal(first.resume, null);
   assert.deepEqual(first.saved.runs, [{ id, remaining: 2, plan: true }]);
   assert.match(formatPreflight(first), new RegExp(`^saved: previous run -> ${id}$`, 'm'));
