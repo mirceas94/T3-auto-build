@@ -486,6 +486,11 @@ State and resuming:
   test failure fixed in the run, or a repeated delegate error. `preflight` prints the last 20 as
   data, and the skill passes them to Triage, Architect and Builders, never to Auditors or the blind
   Tester. Edit or delete the file freely.
+- **Plan file:** L2/L3 runs and `--plan-only` write the accepted plan (waves, contracts, edge cases,
+  tests; at most 25 lines) to `.claude/auto-build-plan.md` (gitignored) and link it in the report,
+  so it opens in T3's file panel. Edit it, then run `$auto-build --resume` to build your edited
+  plan: `preflight` prints `plan: … edited since saved`, and an Architect checks your edit before
+  any build. A run that ends `DONE` deletes it.
 
 | Flag | Effect |
 |---|---|
@@ -650,6 +655,7 @@ config file or an unreadable cooldown file.
 | `baseline` | `git status --short` lines. |
 | `resume` | `null` without `.claude/auto-build-state.json`; else `valid`, `file` and `state` or `error`. The text output adds `resume: routing changed` when a saved `models` entry is not in the live ladders. |
 | `lessons` | The last 20 `- ` lines of `.claude/auto-build-lessons.md`, cleaned; `[]` without the file. |
+| `plan` | `null` without `.claude/auto-build-plan.md`; else `file`, `waves` (count of `- Wave <n>` lines) and `edited` (changed after the state file was last saved). |
 
 ### Reference text
 
@@ -1138,6 +1144,11 @@ Some of the audit, testing, debugging and triage rules in `$auto-build` are insp
 [mattpocock/skills](https://github.com/mattpocock/skills) by Matt Pocock and
 [ECC](https://github.com/affaan-m/ECC) by Affaan Mustafa (all MIT). The wording is our own, and
 `t3-auto-build` does not require any of them.
+
+The lessons file and the resume routing check are inspired by
+[Harness2](https://github.com/google-research/harness2) by Google Research (Apache-2.0): its
+evidence-backed lesson library and its rule that a run resumes only with the routing it started
+with. No Harness2 code is included.
 
 ## License
 

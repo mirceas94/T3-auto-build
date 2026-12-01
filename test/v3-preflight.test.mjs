@@ -163,6 +163,23 @@ test('resume names saved models that left the live ladders', async (t) => {
   assert.doesNotMatch(formatPreflight(await box.preflight()), /routing changed/);
 });
 
+test('the plan line counts waves and flags edits made after the state was saved', async (t) => {
+  const box = setup(t);
+  assert.equal((await box.preflight()).plan, null, 'no file');
+  const plan = path.join(box.dir, '.claude', 'auto-build-plan.md');
+  const state = path.join(box.dir, '.claude', 'auto-build-state.json');
+  fs.mkdirSync(path.dirname(plan), { recursive: true });
+  fs.writeFileSync(plan, '# task\r\n## Waves\r\n- Wave 1: a.mjs - base\r\n- Wave 2: b.mjs - core\r\n## Tests\r\n- not a wave\r\n');
+  assert.deepEqual((await box.preflight()).plan, { file: plan, waves: 2, edited: false }, 'no state file');
+  write(state, { remaining: ['2'] });
+  const older = new Date(Date.now() - 60_000);
+  fs.utimesSync(plan, older, older);
+  assert.match(formatPreflight(await box.preflight()), /^plan: .*auto-build-plan\.md \(2 waves\)$/m);
+  const newer = new Date(Date.now() + 60_000);
+  fs.utimesSync(plan, newer, newer);
+  assert.match(formatPreflight(await box.preflight()), /^plan: .*\(2 waves, edited since saved\)$/m);
+});
+
 test('lessons print the last 20 bullets as data', async (t) => {
   const box = setup(t);
   assert.deepEqual((await box.preflight()).lessons, [], 'no file');
