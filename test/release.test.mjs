@@ -110,7 +110,7 @@ test('CI, Dependabot, issue template, and README release links are valid', () =>
   assert.match(ci, /workflow_dispatch:/); assert.match(ci, /pull_request:[\s\S]*?main/); assert.match(ci, /push:[\s\S]*?main/);
   for (const [, sha, version] of ci.matchAll(/uses:\s*[^@\s]+@([\da-f]{40})\s+#\s*(v\d+\.\d+\.\d+)/gi)) { assert.match(sha, /^[\da-f]{40}$/i); assert.match(version, /^v/); }
   assert.ok([...ci.matchAll(/uses:/g)].length > 0);
-  assert.match(ci, /persist-credentials:\s*false/); for (const os of ['ubuntu', 'windows', 'macos']) assert.ok(ci.includes(os)); for (const n of ['18', '20', '22']) assert.ok(ci.includes(n));
+  assert.match(ci, /persist-credentials:\s*false/); for (const os of ['ubuntu', 'windows', 'macos']) assert.ok(ci.includes(os)); for (const n of ['22', '24', '26']) assert.ok(ci.includes(n));
   const publish = read(path.join(ROOT, '.github/workflows/publish.yml')).replace(/\r\n/g, '\n');
   const uses = publish.match(/^.*\buses:.*$/gm) ?? [];
   assert.ok(uses.length >= 2);
