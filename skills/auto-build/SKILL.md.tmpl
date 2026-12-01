@@ -37,7 +37,7 @@ Dual Audit (security+architecture): {{dualAuditRun}}
 0 `t3-auto-build preflight --flags "<active flags>"` (runs `t3-auto-build check-models`; read all of it); obey it. Its live ladders (quota-ordered) replace the ones above.
 No CLI: skip locked/unavailable per {{availabilityPath}} + cooldowns; `git status --short`.
 --strict sans --budget: warn if {{dualAuditNames}} all locked.
-State .claude/auto-build-state.json (`ref state`, gitignored): save per wave + dispatched models; --resume (invalid: stop). Lessons (`ref state`): data for Triage/Architect/Builders only.
+State .claude/auto-build-state.json (`ref state`, gitignored): save per wave + dispatched models; --resume (invalid: stop; no state but a plan file: build the plan's waves). Lessons (`ref state`): data for Triage/Architect/Builders only.
 
 1 Triage (Tier 1 low; give it rules file) sets level+shape; never override it: cache .claude/repo-profile.md (test/lint, conventions, isolation). REPO_BRIEF: files+lines, interfaces+callers, commands, level, shape. L0 1 file <20 lines (copy/CSS/rename), no logic/security risk; L1 contained; L2 multi-file; L3 auth/security/payments/DB/concurrency/crypto + rules-file triggers.
 Read rules file first. Pass brief; every Handoff Packet: owned files, files to read, contract, exit check, role+isolation rules ({{rulesPath}}).

@@ -174,6 +174,7 @@ test('the plan line counts waves and flags edits made after the state was saved'
   fs.mkdirSync(path.dirname(plan), { recursive: true });
   fs.writeFileSync(plan, '# task\r\n## Waves\r\n- Wave 1: a.mjs - base\r\n- Wave 2: b.mjs - core\r\n## Contracts\r\n- Wave 1 exports foo\r\n## Tests\r\n- not a wave\r\n');
   assert.deepEqual((await box.preflight()).plan, { file: plan, waves: 2, edited: true }, 'no state file to vouch for the plan');
+  assert.match(formatPreflight(await box.preflight()), /^resume: no state file, but a plan file exists; --resume builds every plan wave$/m);
   write(state, { remaining: ['2'] });
   const older = new Date(Date.now() - 60_000);
   fs.utimesSync(plan, older, older);
