@@ -173,7 +173,7 @@ test('the plan line counts waves and flags edits made after the state was saved'
   const state = path.join(box.dir, '.claude', 'auto-build-state.json');
   fs.mkdirSync(path.dirname(plan), { recursive: true });
   fs.writeFileSync(plan, '# task\r\n## Waves\r\n- Wave 1: a.mjs - base\r\n- Wave 2: b.mjs - core\r\n## Contracts\r\n- Wave 1 exports foo\r\n## Tests\r\n- not a wave\r\n');
-  assert.deepEqual((await box.preflight()).plan, { file: plan, waves: 2, edited: false }, 'no state file');
+  assert.deepEqual((await box.preflight()).plan, { file: plan, waves: 2, edited: true }, 'no state file to vouch for the plan');
   write(state, { remaining: ['2'] });
   const older = new Date(Date.now() - 60_000);
   fs.utimesSync(plan, older, older);
@@ -272,6 +272,24 @@ test('a committed file link in the saved folder is replaced, never written throu
   assert.notEqual((await box.preflight({ flags: '' })).saved.stashed, null);
   assert.equal(fs.readFileSync(outside, 'utf8'), 'keep me');
   assert.ok(!fs.lstatSync(path.join(savedDir, '.gitignore')).isSymbolicLink());
+});
+
+test('Step 0 keeps the run files out of git', { skip: !GIT && 'git is not installed' }, async (t) => {
+  const box = setup(t, { git: true });
+  const repo = path.join(box.dir, 'repo');
+  fs.mkdirSync(path.join(repo, '.claude'), { recursive: true });
+  spawnSync(GIT, ['init', '-q'], { cwd: repo });
+  fs.writeFileSync(path.join(repo, '.claude', 'auto-build-plan.md'), '# p\n');
+  const ignored = (name) => spawnSync(GIT, ['check-ignore', '-q', `.claude/${name}`], { cwd: repo }).status === 0;
+  await box.preflight({ cwd: repo });
+  assert.equal(ignored('auto-build-plan.md'), false, 'a bare preflight changes nothing');
+  await box.preflight({ cwd: repo, flags: '--dry-run' });
+  assert.equal(ignored('auto-build-plan.md'), false, '--dry-run changes nothing');
+  await box.preflight({ cwd: repo, flags: '' });
+  for (const name of ['auto-build-plan.md', 'auto-build-state.json', 'auto-build-lessons.md']) assert.ok(ignored(name), name);
+  const exclude = fs.readFileSync(path.join(repo, '.git', 'info', 'exclude'), 'utf8');
+  await box.preflight({ cwd: repo, flags: '' });
+  assert.equal(fs.readFileSync(path.join(repo, '.git', 'info', 'exclude'), 'utf8'), exclude, 'added once');
 });
 
 test('saved runs keep the newest 5', async (t) => {

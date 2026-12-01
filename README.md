@@ -644,7 +644,7 @@ due locks, writes the availability cache and probes when that cache is stale or 
 spend quota (see the [API billing warning](#availability-checks)). It also runs the
 [quota readers](#quota-readers-and-pace) and writes or lifts threshold locks. With `--flags` (the
 skill's Step 0) and without `--dry-run`, it also moves the previous run's state and plan files into
-`.claude/auto-build-saved/` (or back, for `--resume <id>`) and prunes that folder to the newest 5. It
+`.claude/auto-build-saved/` (or back, for `--resume <id>`), prunes that folder to the newest 5 and adds one `/.claude/auto-build-*` line to the project's git `info/exclude` if the run files are not ignored yet. It
 stops on an invalid config file or an unreadable cooldown file.
 
 | JSON field | Content |
@@ -703,7 +703,7 @@ t3-auto-build doctor --fix --yes   # apply, then check
 | Missing or differing `auto-build-rules.md`, and its manifest hash | A changed file is copied to `.bak`. **Your edits are replaced.** |
 | Missing or differing `SKILL.md` mirrors | A changed mirror is copied to `.bak`. |
 | `auto-build-runtime.json` (v3) | Generated file, no backup. |
-| `.claude/auto-build-state.json` entry in the project's git `info/exclude` | Appended only. |
+| `.claude/auto-build-state.json` entry in the project's git `info/exclude` | Appended only. (`preflight` adds the broader `/.claude/auto-build-*` line.) |
 | Identical `SKILL.md` mirror not in the manifest | Not claimed; `init --force` takes ownership. |
 
 It never rewrites `settings.json`, the config, core files or the primary `SKILL.md`; use `init` for those.
