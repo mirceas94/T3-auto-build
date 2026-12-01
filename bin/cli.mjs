@@ -55,6 +55,7 @@ init only:
   --allow-fast-modes           permit fast/priority service modes
   --verified-org               mark the account as verified organization
   --skill-targets <mode|list>  auto | none | comma-separated skill roots to mirror SKILL.md
+  --reset-ladders              rebuild ladders and models from the current catalog (backs up the config)
   --probe                      run sync-models after installing
 
 check-models only:
@@ -124,10 +125,10 @@ Examples:
   Overflow to cross-hosted models requires an explicit provider, e.g. antigravity:claude-opus-5-5.`;
 
 const VALUE_FLAGS = ['target', 'preset', 'modules', 'compaction', 'tiers', 'providers', 'until', 'reason', 'parent', 'claude-tier', 'codex-tier', 'antigravity-tier', 'ttl', 'pool', 'skill-targets', 'flags', 'cwd', 'days', 'step', 'model', 'provider', 'outcome', 'level', 'shape', 'effort', 'duration'];
-const SWITCHES = ['yes', 'force', 'help', 'version', 'probe', 'dry-run', 'all', 'auto', 'refresh', 'probe-scarce', 'recheck-locks', 'apply', 'json', 'allow-usage-credits', 'allow-fast-modes', 'verified-org', 'fix', 'on-error', 'claude-usage', ...QUOTA_WINDOWS];
+const SWITCHES = ['yes', 'force', 'help', 'version', 'probe', 'dry-run', 'all', 'auto', 'refresh', 'probe-scarce', 'recheck-locks', 'apply', 'json', 'allow-usage-credits', 'allow-fast-modes', 'verified-org', 'fix', 'on-error', 'claude-usage', 'reset-ladders', ...QUOTA_WINDOWS];
 const TRACE_FLAGS = ['step', 'model', 'provider', 'outcome', 'level', 'shape', 'effort', 'duration'];
 const COMMAND_FLAGS = {
-  init: ['preset', 'modules', 'compaction', 'tiers', 'probe', 'yes', 'force', ...Object.values(TIER_FLAGS).map((f) => f.slice(2)), 'parent', 'allow-usage-credits', 'allow-fast-modes', 'verified-org', 'skill-targets'],
+  init: ['preset', 'modules', 'compaction', 'tiers', 'probe', 'yes', 'force', ...Object.values(TIER_FLAGS).map((f) => f.slice(2)), 'parent', 'allow-usage-credits', 'allow-fast-modes', 'verified-org', 'skill-targets', 'reset-ladders'],
   upgrade: ['yes'], doctor: ['fix', 'yes', 'cwd'], uninstall: [],
   preflight: ['json', 'flags', 'cwd', 'refresh'], ref: [], 'trace record': TRACE_FLAGS, stats: ['days', 'json'],
   'check-models': ['refresh', 'probe-scarce', 'recheck-locks', 'json'],
@@ -209,6 +210,7 @@ async function init(target, flags) {
     tiers: flags.tiers === undefined ? undefined : parseTierSpec(flags.tiers),
     claudeTier: flags['claude-tier'], codexTier: flags['codex-tier'], antigravityTier: flags['antigravity-tier'],
     parent: flags.parent, allowUsageCredits: flags['allow-usage-credits'], allowFastModes: flags['allow-fast-modes'], verifiedOrg: flags['verified-org'],
+    resetLadders: flags['reset-ladders'],
     skillTargets: parseSkillTargets(flags['skill-targets']),
   };
   for (const provider of PROVIDERS) {

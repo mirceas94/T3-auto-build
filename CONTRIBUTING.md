@@ -5,7 +5,7 @@ request.
 
 ## Local setup
 
-You need Node 18.18 or newer and Git. There is nothing to install.
+You need Node 22 or newer and Git. There is nothing to install.
 
 ```sh
 git clone https://github.com/mirceas94/T3-auto-build.git
@@ -29,13 +29,13 @@ is skipped under Git; delete it afterwards anyway if you run tests without Git.
 
 - **Zero dependencies.** Import only `node:*` modules and files from this repository. Do not add
   `dependencies` or `devDependencies`.
-- **Node 18.18 or newer.** Do not use APIs that Node 18.18 lacks.
+- **Node 22 or newer.** CI runs the supported LTS lines (22, 24, 26); do not use APIs Node 22 lacks.
 - **Self-contained hooks.** Only `hooks/*.mjs` is installed, so a hook must never import from `lib/`.
 - **Cross-platform.** Code must work on Windows, macOS and Linux, including paths with spaces.
 - **Sanitized files.** `test/sanitize.test.mjs` rejects user-profile paths with a concrete user name,
   and any email address that does not contain `noreply`. Use placeholders such as `<name>`, `$HOME`
   or `%USERPROFILE%`.
-- **Small skill.** `skills/auto-build/SKILL.md.tmpl` must render within 6144 bytes for every tier
+- **Small skill.** `skills/auto-build/SKILL.md.tmpl` must render within 8192 bytes for every tier
   combination (`test/template.test.mjs`). Put details in the `RULES` text in `lib/ref.mjs`, which is
   installed as `auto-build-rules.md`. To try a change in a real run, install from your clone with
   `node bin/cli.mjs init --yes`, then restart T3 Code.
@@ -75,15 +75,16 @@ Remove-Item -Recurse -Force $tmp
 The subscription catalog lives in `hooks/_catalog.mjs` (shared models, pools, and retired list) and `lib/plans.mjs` (tier rosters and ladder resolution).
 
 - **Model:** add it to `MODELS` in `hooks/_catalog.mjs` with its provider, `family` and numeric `version`. Drift detection
-  treats a higher version in the same family as its replacement. Add it to the role lists in
-  `PREFERENCE` and to the tier rosters in `lib/plans.mjs` that include it.
+  treats a higher version in the same family as its replacement. Give it a row in
+  `BANDS` (a capability band per slot) and, if it needs one, `EFFORT` in `lib/plans.mjs`, and add it to the tier rosters
+  that include it.
 - **Pool:** a model outside the `standard` pool is `scarceQuota`. Add a new pool to `POOLS` and `SCARCE_POOL` in `hooks/_catalog.mjs`, and set the
   tier's `subCaps` in `lib/plans.mjs`. A cross-hosted model goes in the
   hosting tier's `cross` list.
 - **Tier:** add it in `claudeTiers`, `codexTiers` or `antigravityTiers` with its models, builder count,
   warning and, for Claude, parent default and options. Add the id to the tier dropdown in
   `.github/ISSUE_TEMPLATE/bug_report.yml`.
-- **Ladders:** they are resolved from `PREFERENCE`. Native standard models come first; scarce and
+- **Ladders:** they are sorted by `BANDS`, best first; providers alternate only inside a band. Native standard models come first; scarce and
   cross-hosted entries are overflow and stay last.
 - **Retiring a model:** add it to `RETIRED_MODELS` in `hooks/_catalog.mjs` and remove it from every
   list, including `PARENTS`. A retired id must never appear in the catalog. A pattern ending in `-*` covers all variants.

@@ -12,7 +12,7 @@ import { json, read, sandbox, write } from './helpers.mjs';
 const NOW = Date.UTC(2026, 10, 26);
 const HOUR = 3_600_000;
 const iso = (offset) => new Date(NOW + offset).toISOString();
-const STARTER = ['gpt-6-luna', 'gpt-5.6-terra', 'gpt-5.6-luna'];
+const STARTER = ['gpt-6-luna'];
 const config = () => toConfig(resolveTiers({ claude: 'ultra', codex: 'free', antigravity: 'pro' }));
 const lock = (hours) => ({
   scope: 'provider', window: 'weekly', until: iso(hours * HOUR), reason: 'test', source: 'manual',
@@ -51,7 +51,7 @@ for (const tier of ['free', 'go']) {
     assert.equal(resolved.maxParallelBuilders, 1);
     for (const [slot, ladder] of Object.entries(resolved.ladders)) assert.ok(ladder.length > 0, slot);
     assert.equal(resolved.ladders.tier1[0], 'gpt-6-luna');
-    assert.equal(resolved.ladders.builderA[0], 'gpt-5.6-terra');
+    assert.equal(resolved.ladders.builderA[0], 'gpt-6-luna');
     for (const model of STARTER) assert.equal(matchRetired(model), false, model);
   });
 }
@@ -61,7 +61,7 @@ test('init renders a codex-free-only skill', (t) => {
   const res = box.cli('init', '--yes', '--codex-tier', 'free');
   assert.equal(res.status, 0, res.stderr);
   assert.doesNotMatch(res.stdout, /warning: codex/);
-  assert.match(read(box.path('skills', 'auto-build', 'SKILL.md')), /gpt-5\.6-terra/);
+  assert.match(read(box.path('skills', 'auto-build', 'SKILL.md')), /gpt-6-luna/);
 });
 
 test('recheckAfter is stamped only on locks longer than 6h', (t) => {

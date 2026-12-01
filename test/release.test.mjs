@@ -25,7 +25,7 @@ test('release CLI flags and usage errors', (t) => {
 });
 
 test('package identity, dependencies, and packed file exclusions', () => {
-  assert.equal(pkg.version, '3.0.2');
+  assert.equal(pkg.version, '3.1.0');
   for (const value of [pkg.repository.url, pkg.homepage, pkg.bugs.url]) assert.match(value, /github\.com\/mirceas94\/T3-auto-build/);
   for (const k of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'bundledDependencies']) assert.ok(!pkg[k] || (Array.isArray(pkg[k]) ? pkg[k].length === 0 : Object.keys(pkg[k]).length === 0), `${k} must be empty`);
   for (const f of pkg.files) {
@@ -61,7 +61,7 @@ test('the changelog and security policy name the package version', () => {
     assert.match(security, topic);
   }
   const contributing = read(path.join(ROOT, 'CONTRIBUTING.md'));
-  for (const topic of ['lib/plans.mjs', 'MODELS', 'family', 'version', 'POOLS', 'scarceQuota', 'PREFERENCE', 'RETIRED_MODELS', 'test/plans.test.mjs']) {
+  for (const topic of ['lib/plans.mjs', 'MODELS', 'family', 'version', 'POOLS', 'scarceQuota', 'BANDS', 'RETIRED_MODELS', 'test/plans.test.mjs']) {
     assert.ok(contributing.includes(topic), topic);
   }
 });
@@ -110,7 +110,7 @@ test('CI, Dependabot, issue template, and README release links are valid', () =>
   assert.match(ci, /workflow_dispatch:/); assert.match(ci, /pull_request:[\s\S]*?main/); assert.match(ci, /push:[\s\S]*?main/);
   for (const [, sha, version] of ci.matchAll(/uses:\s*[^@\s]+@([\da-f]{40})\s+#\s*(v\d+\.\d+\.\d+)/gi)) { assert.match(sha, /^[\da-f]{40}$/i); assert.match(version, /^v/); }
   assert.ok([...ci.matchAll(/uses:/g)].length > 0);
-  assert.match(ci, /persist-credentials:\s*false/); for (const os of ['ubuntu', 'windows', 'macos']) assert.ok(ci.includes(os)); for (const n of ['18', '20', '22']) assert.ok(ci.includes(n));
+  assert.match(ci, /persist-credentials:\s*false/); for (const os of ['ubuntu', 'windows', 'macos']) assert.ok(ci.includes(os)); for (const n of ['22', '24', '26']) assert.ok(ci.includes(n));
   const publish = read(path.join(ROOT, '.github/workflows/publish.yml')).replace(/\r\n/g, '\n');
   const uses = publish.match(/^.*\buses:.*$/gm) ?? [];
   assert.ok(uses.length >= 2);

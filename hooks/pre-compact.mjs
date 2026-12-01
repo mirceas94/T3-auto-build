@@ -67,7 +67,7 @@ ${listed('Retired (always blocked)', config.retiredModels)}${
 `;
 }
 
-const STATE_FIELDS = ['flags', 'completedWaves', 'modifiedFiles', 'remaining', 'blockers'];
+const STATE_FIELDS = ['flags', 'completedWaves', 'modifiedFiles', 'remaining', 'blockers', 'models'];
 const FIELD_LIMIT = 800;
 
 /** The orchestrator's saved progress in the project, each field capped so the injected text stays small. */

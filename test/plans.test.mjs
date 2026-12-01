@@ -12,7 +12,7 @@ const TIER_IDS = {
   antigravity: ['none', 'free', 'plus', 'pro-trial', 'pro', 'ultra-5x', 'ultra-20x'],
 };
 const UNSUPPORTED = { claude: ['none', 'free'], codex: ['none'], antigravity: ['none'] };
-const ROLES = ['triage', 'planner', 'builder', 'tester', 'auditor'];
+const ROLES = ['triage', 'planner', 'builderA', 'builderB', 'tester', 'auditor'];
 const allTiers = () => Object.entries(CATALOG).flatMap(([provider, tiers]) => Object.values(tiers).map((tier) => ({ provider, tier })));
 
 /** { provider, model, effort } of a ladder entry; bare ids are native. */
@@ -68,7 +68,7 @@ test('catalog lists every tier with the full shape', () => {
 test('CATALOG and MODELS are deep-frozen', () => {
   assert.ok(Object.isFrozen(CATALOG.claude.pro.models[0]));
   assert.ok(Object.isFrozen(CATALOG.claude.ultra.windows.subCaps));
-  assert.ok(Object.isFrozen(CATALOG.antigravity.pro.ladders.builder));
+  assert.ok(Object.isFrozen(CATALOG.antigravity.pro.ladders.builderA));
   assert.ok(Object.isFrozen(MODELS['claude-fable-5-2']));
 });
 
@@ -103,15 +103,14 @@ test('rosters per tier', () => {
   assert.deepEqual(ids('claude', 'pro'), ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5']);
   assert.deepEqual(ids('claude', 'max'), ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2']);
   assert.deepEqual(ids('claude', 'ultra'), ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2']);
-  assert.deepEqual(ids('claude', 'team-premium'), ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5']);
+  assert.deepEqual(ids('claude', 'team-premium'), ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2']);
   for (const id of ['plus', 'pro-100', 'pro-200', 'pro-500', 'business', 'api']) {
     assert.deepEqual(ids('codex', id), ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6-astra', 'gpt-6.2-astra'], id);
   }
   assert.deepEqual(getTier('codex', 'plus').windows.subCaps, { astra: 'weekly' });
-  assert.deepEqual(ids('antigravity', 'free'), ['gemini-4-hydrogen', 'gemini-4-neon']);
-  for (const id of ['plus', 'pro-trial']) {
-    assert.deepEqual(ids('antigravity', id), ['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon'], id);
-  }
+  for (const id of ['free', 'go']) assert.deepEqual(ids('codex', id), ['gpt-6-luna'], id);
+  for (const id of ['free', 'plus']) assert.deepEqual(ids('antigravity', id), ['gemini-4-hydrogen'], id);
+  assert.deepEqual(ids('antigravity', 'pro-trial'), ['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon']);
   for (const id of ['pro', 'ultra-5x', 'ultra-20x']) {
     const cross = getTier('antigravity', id).models.filter((m) => m.pool === 'third-party-claude');
     assert.deepEqual(cross.map((m) => [m.provider, m.model, m.scarceQuota]), [
@@ -189,26 +188,26 @@ test('every selection gives all slots, scarce entries last, only allowlisted mod
   }
 });
 
-test('slot assignment rotates providers and applies v1 efforts', () => {
+test('ladders follow capability bands; providers alternate only inside a band', () => {
   const { ladders, maxParallelBuilders } = resolveTiers({ claude: 'ultra', codex: 'pro-200', antigravity: 'pro' });
-  const first = (slot) => parse(ladders[slot][0]).provider;
-  assert.notEqual(first('builderA'), first('builderB'));
-  assert.notEqual(first('testerA'), first('builderA'));
-  assert.notEqual(first('testerB'), first('builderB'));
-  assert.notEqual(first('auditorA'), first('builderA'));
+  // Shape A leads with Opus, Shape B with the band-3 algorithm models; Fable and Astra are scarce, so last.
+  assert.deepEqual(ladders.builderA.slice(0, 4), ['claude-opus-5-5', 'claude-sonnet-5-5', 'gpt-6.1-sol', 'gemini-4-neon@high']);
+  assert.deepEqual(ladders.builderB.slice(0, 3), ['gpt-6.2-sol', 'gemini-4-neon@high', 'claude-sonnet-5-5']);
+  assert.deepEqual(ladders.auditorA.slice(0, 3), ['gpt-6.1-sol', 'gemini-4-carbon', 'claude-opus-5-5']);
+  assert.deepEqual(ladders.tier1.slice(0, 3), ['claude-haiku-5-5', 'gpt-6-luna', 'gemini-4-hydrogen']);
   assert.deepEqual(ladders.tier1, ladders.commandRunner);
-  assert.deepEqual(ladders.builderA.slice(0, 3), ['claude-sonnet-5-5', 'gpt-6.2-sol', 'gemini-4-neon']);
-  assert.deepEqual(ladders.testerA.slice(0, 3), ['gpt-6.1-terra', 'gemini-4-neon', 'claude-sonnet-5-5']);
-  assert.ok(ladders.architect.filter((e) => !isScarce(parse(e))).every((e) => e.endsWith('@high')));
-  for (const slot of ['auditorA', 'auditorB']) {
-    assert.ok(ladders[slot][0].endsWith('@high'));
-    assert.ok(!ladders[slot][1].includes('@'));
-  }
-  assert.ok(ladders.builderA.includes('antigravity:claude-opus-5-5@medium'));
-  assert.ok(ladders.builderA.includes('claude-fable-5-2@medium'));
-  assert.deepEqual(ladders.dualAudit, ['claude-opus-5-5@high', 'gpt-6.2-sol@high']);
+  // Triage-class models trail every capable builder.
+  const tail = ladders.builderA.indexOf('claude-haiku-5-5');
+  assert.ok(ladders.builderA.slice(0, tail).every((e) => !/haiku|luna/.test(e)));
+  assert.ok(ladders.architect.every((e) => e.endsWith('@high')));
+  assert.ok(ladders.builderA.includes('claude-fable-5-2@high'));
+  assert.ok(ladders.builderA.includes('antigravity:claude-opus-5-5'));
+  assert.deepEqual(ladders.dualAudit, ['claude-opus-5-5', 'gpt-6.1-sol']);
   assert.equal(maxParallelBuilders, 6);
-  assert.deepEqual(resolveTiers({ antigravity: 'pro' }).ladders.dualAudit, ['gemini-4-carbon@high']);
+  assert.deepEqual(resolveTiers({ antigravity: 'pro' }).ladders.dualAudit, ['gemini-4-carbon']);
+  // The two strongest auditors, not the first two providers.
+  assert.deepEqual(resolveTiers({ claude: 'pro', codex: 'free', antigravity: 'pro' }).ladders.dualAudit,
+    ['claude-opus-5-5', 'gemini-4-carbon']);
 });
 
 test('nothing retired appears in the catalog', () => {
@@ -260,5 +259,14 @@ test('toConfig emits a v3 config', () => {
   assert.equal(toConfig(resolveTiers({ claude: 'pro' })).preset, 'claude-only');
   const gemini = toConfig(resolveTiers({ antigravity: 'free' }));
   assert.equal(gemini.preset, 'custom');
-  assert.equal(gemini.defaultModel, gemini.ladders.builderA[0]);
+  assert.equal(gemini.defaultModel, gemini.ladders.builderA[0].split('@')[0]);
+});
+
+test('Gemini Carbon plans and audits but never builds or tests', () => {
+  for (const antigravity of TIER_IDS.antigravity.filter((id) => id !== 'none')) {
+    const config = toConfig(resolveTiers({ claude: 'pro', antigravity }));
+    for (const slot of ['builderA', 'builderB', 'testerA', 'testerB']) {
+      assert.ok(!config.ladders[slot].some((ref) => ref.includes('gemini-4-carbon')), `${antigravity} ${slot}`);
+    }
+  }
 });

@@ -30,7 +30,7 @@ The guards apply only when the hooks are installed and wired into `settings.json
 | Guard | Tools | Blocked |
 |---|---|---|
 | Secret files | `Edit`, `Write`, `MultiEdit` | A `file_path` for `.env` or `.env.*`, ending in `.pem`, `.key`, `.p12` or `.pfx`, or containing `id_rsa` or `id_ed25519`. An NTFS stream suffix (`:stream`, `::$DATA`) is ignored when matching |
-| Git | `Bash` | Text matching `git push` followed by `-f` or `--force`, a `+ref` refspec, or `git reset --hard`, including after git global options such as `-C` or `-c` |
+| Git | `Bash` | Text matching `git push` followed by `-f`, `--force` or `--mirror`, a `+ref` refspec, or `git reset --hard`, including after git global options such as `-C` or `-c` |
 | Recursive `rm` | `Bash` | A recursive `rm` aimed at an absolute, drive or home path, a command substitution, a brace list such as `{a,b}`, a bare variable, the current directory, `*`, a `..` or `.git` segment, or a dot-file glob. A command too costly to scan is also blocked |
 | Speed modes | `delegate_task` | A fast or priority mode, unless the config sets `allowFastModes` |
 | Provider conflicts | `delegate_task` | Two different known providers, or a model on a provider that does not host it |
@@ -150,3 +150,9 @@ A documented guard that fails on a plain, direct form of what it claims to block
   `PATH`: `git` in the project directory, and the formatters
   `biome`, `prettier`, `ruff` or `gofmt` on edited files. These tools can load project configuration,
   and some formatters load project plugins, so treat an untrusted repository accordingly.
+- `preflight` (Step 0, with `--flags`) appends `/.claude/auto-build-*` to the project's git `info/exclude` when the run files are not ignored, and moves `.claude/auto-build-state.json` and
+  `.claude/auto-build-plan.md` into `.claude/auto-build-saved/` and deletes saved runs past the newest
+  5. It refuses to act when `.claude` or that folder resolves outside the project (a committed link),
+  accepts only the timestamp ids it generates, and replaces a link at a file it writes instead of
+  writing through it. The plan, lessons and state files are project content: `preflight` prints them
+  as data, cleaned of control characters.
