@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/t3-auto-build"><img src="https://img.shields.io/npm/v/t3-auto-build" alt="npm version"></a>
   <a href="https://github.com/mirceas94/T3-auto-build/actions/workflows/ci.yml"><img src="https://github.com/mirceas94/T3-auto-build/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status on main"></a>
-  <img src="https://img.shields.io/badge/node-%3E%3D18.18-brightgreen" alt="Node 18.18 or newer">
+  <img src="https://img.shields.io/badge/node-%3E%3D22-brightgreen" alt="Node 22 or newer">
   <img src="https://img.shields.io/badge/dependencies-0-brightgreen" alt="Zero dependencies">
   <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license">
 </p>
@@ -26,7 +26,7 @@ Type `$auto-build <task>` in T3 Code to plan, build, test, and review a coding t
 ## What you need
 
 - **[T3 Code](https://t3.codes/download)** (also installs cleanly for Claude Code).
-- **[Node.js 18.18 or newer](https://nodejs.org/en/download)** (zero third-party dependencies).
+- **[Node.js 22 or newer](https://nodejs.org/en/download)** (zero third-party dependencies).
 - **At least one eligible subscription plan** (pass `none` for any provider you do not use):
   - **Claude:** `pro`, `max`, `ultra`, `team-standard`, `team-premium`, or `api` (`free` cannot run Claude Code; `api` requires `--allow-usage-credits`).
   - **Codex:** `free`, `go`, `plus`, `pro-100`, `pro-200`, `pro-500`, `business`, or `api` (`api` requires `--allow-usage-credits`).
@@ -131,7 +131,7 @@ hooks.
 - **One-call preflight:** [`preflight`](#preflight) reports locks, quota-ordered ladders, git baseline and resume state; the skill routes from its ladders.
 - **Smaller context:** the rendered `auto-build` skill is over 70% smaller than in 2.2 (about 5.0 to 6.0 KiB across presets and tiers, under an 8 KiB cap; the template is ~5.2 KB), with [reference text](#reference-text) loaded on demand. Compaction notes omit empty lines, and unguarded tools skip the guard checks.
 - **Run stats and repair:** a local [run ledger](#run-ledger-and-stats) and [`doctor --fix`](#doctor---fix).
-- **Zero dependencies:** plain Node, 18.18 or newer.
+- **Zero dependencies:** plain Node, 22 or newer.
 
 ### Read-only inspection & non-interactive examples
 

@@ -27,7 +27,7 @@ body:
     id: proposal
     attributes:
       label: Proposed solution
-      description: Note that this project has zero dependencies and supports Node 18.18 or newer.
+      description: Note that this project has zero dependencies and supports Node 22 or newer.
     validations:
       required: true
   - type: textarea

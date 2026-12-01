@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format follows
 - **Tier rosters:** Codex `free`/`go` get only `gpt-6-luna` (GPT-5.6 models are gone from Codex). Antigravity `free` and Google AI `plus` get only Gemini 4 Hydrogen. Claude `team-premium` adds Fable 5.2 (weekly cap) and the `fable` parent option.
 - **Quota pace (`preflight`):** a pool short of quota (pace score under 50) drops one capability band instead of overriding the order, so it never falls behind last-resort models; healthy pools keep the capability order.
 - **Triage binds:** the parent no longer overrides Triage's level or shape. Only `--fast`, `--strict` and `--budget` change them, and a disagreement goes under `Assumptions:`.
+- **Node 22 or newer:** `engines` is now `>=22.0.0`, and CI runs Node 22, 24 and 26, the supported LTS lines. Node 18 (end of life 2025-04-30) and 20 (2026-04-30) are no longer supported or tested.
 - **Delegation:** the skill delegates Triage, Architect, Builder, Tester and the cross-provider audit in every run, including `--plan-only` and `--dry-run`, and says so when it cannot.
 - **Skill:** Step 0 reads `preflight`'s full text output; unsettled `UNVERIFIED:` items go under `Not checked:`; the skill size cap is now 8 KiB.
 - **State file:** `remaining` names each pending wave or step and its files, and a run that ends `DONE` deletes the file.

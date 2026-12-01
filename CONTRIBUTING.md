@@ -5,7 +5,7 @@ request.
 
 ## Local setup
 
-You need Node 18.18 or newer and Git. There is nothing to install.
+You need Node 22 or newer and Git. There is nothing to install.
 
 ```sh
 git clone https://github.com/mirceas94/T3-auto-build.git
@@ -29,7 +29,7 @@ is skipped under Git; delete it afterwards anyway if you run tests without Git.
 
 - **Zero dependencies.** Import only `node:*` modules and files from this repository. Do not add
   `dependencies` or `devDependencies`.
-- **Node 18.18 or newer.** Do not use APIs that Node 18.18 lacks.
+- **Node 22 or newer.** CI runs the supported LTS lines (22, 24, 26); do not use APIs Node 22 lacks.
 - **Self-contained hooks.** Only `hooks/*.mjs` is installed, so a hook must never import from `lib/`.
 - **Cross-platform.** Code must work on Windows, macOS and Linux, including paths with spaces.
 - **Sanitized files.** `test/sanitize.test.mjs` rejects user-profile paths with a concrete user name,
