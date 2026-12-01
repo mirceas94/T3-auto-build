@@ -33,9 +33,9 @@ test('v2 render names the cross-hosted scarce model', () => {
 });
 
 // The budget covers the default install render; tier renders grow with their model lists.
-test('rendered SKILL.md for the default install stays within 6144 bytes', () => {
+test('rendered SKILL.md for the default install stays within 8192 bytes', () => {
   const size = Buffer.byteLength(renderSkill(template, v1, path.join(os.homedir(), '.claude')), 'utf8');
-  assert.ok(size <= 6144, `${size} bytes`);
+  assert.ok(size <= 8192, `${size} bytes`);
 });
 
 const FLAGS = [
@@ -83,7 +83,7 @@ test('orchestration rules are in the skill and detailed in ref rules', (t) => {
     [/Triage \(Tier 1 low; give it rules file\)/, /every Handoff Packet, and the Triage prompt, also carries the lines below that name its role/],
     [/Send the task, only run's `git diff -U5`/, /Auditor: check the task as given.*missing, unrequested or wrongly built/],
     [/or quoted unmet requirement/, /unmet or wrongly built requirement is a BLOCKER: quote it/],
-    [/Resolve `UNVERIFIED:` \(rules file\) before accepting APPROVED/, /Still unsettled: list it under `Not checked:`/],
+    [/Check each `UNVERIFIED:` per rules file before accepting APPROVED \(unsettled: `Not checked:`\)/, /Still unsettled: list it under `Not checked:`/],
     [/Rerun 3\.5\+5 \(scoped\)/, /Scoped re-audit \(after a fix round or micro-patch.*New breakage is a BLOCKER/],
     [/interfaces\+callers/, /marks the rest `unverified`/],
     [/crypto \+ rules-file triggers/, /also L3: changes to untrusted-input parsing, filesystem path resolution, outbound network calls or secret handling/],
@@ -106,7 +106,7 @@ test('orchestration rules are in the skill and detailed in ref rules', (t) => {
   assert.match(rules, /config\.quota\.claudeUsage/);
 });
 
-test('every tier combination renders within 6144 bytes', () => {
+test('every tier combination renders within 8192 bytes', () => {
   const dir = path.join(os.homedir(), '.claude');
   const [claude, codex, antigravity] = ['claude', 'codex', 'antigravity'].map((provider) => [
     ...new Set(['none', ...Object.keys(CATALOG[provider])]),
@@ -120,6 +120,6 @@ test('every tier combination renders within 6144 bytes', () => {
       throw error;
     }
     const size = Buffer.byteLength(renderSkill(template, config, dir), 'utf8');
-    assert.ok(size <= 6144, `${c}/${x}/${a}: ${size} bytes`);
+    assert.ok(size <= 8192, `${c}/${x}/${a}: ${size} bytes`);
   }
 });

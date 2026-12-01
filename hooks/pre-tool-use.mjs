@@ -53,7 +53,7 @@ function isProtectedTarget(arg) {
 const GIT_GLOBAL_VALUE_OPTS = new Set(['-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--super-prefix', '--attr-source']);
 const GIT_PUSH_VALUE_OPTS = new Set(['-o', '--push-option', '--repo', '--receive-pack', '--exec']);
 
-/** True when any git invocation in the command runs force push (flags or +refspec) or reset --hard, even after global options. */
+/** True when any git invocation in the command runs force push (flags, --mirror or +refspec) or reset --hard, even after global options. */
 function isDestructiveGit(command) {
   const text = command.replace(/\\\r?\n/g, ' ');
   const calls = [...text.matchAll(/(?<![\w.-])git(?:\.exe)?["']?(?=[\s<>])/gi)];
@@ -86,7 +86,8 @@ function isDestructiveGit(command) {
             if (options && arg === '--') options = false;
             else if (options && arg.startsWith('-')) {
               const lower = arg.toLowerCase();
-              if (lower.startsWith('--force') || (!lower.startsWith('-o') && /^-[a-z0-9]*f/i.test(arg))) return true;
+              // --mirror force-updates and deletes remote refs, like --force.
+              if (lower.startsWith('--force') || lower === '--mirror' || (!lower.startsWith('-o') && /^-[a-z0-9]*f/i.test(arg))) return true;
               if (GIT_PUSH_VALUE_OPTS.has(lower)) skipNext = true;
             } else if (/^\+\S/.test(arg)) {
               return true;

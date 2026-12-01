@@ -219,7 +219,9 @@ test('edited config is the base: re-render, drop banned entries, flags override'
   const skill = read(box.path(...SKILL));
   assert.match(skill, /Strict 8-Model Allowlist/);
   assert.doesNotMatch(skill, /not-allowlisted/);
-  assert.match(skill, /Builder: `Gemini 4 Neon`\n    - `Shape B`[^\n]*Builder: `Gemini 4 Neon`/);
+  // With Sonnet banned, both Builder ladders start at Gemini 4 Neon.
+  const neon = skill.match(/(\d+)=Gemini 4 Neon/)?.[1];
+  assert.equal(skill.match(new RegExp(`^ Builder: ${neon}>`, 'gm'))?.length, 2);
 
   ok(box.cli('init', '--yes', '--compaction', '55'));
   assert.equal(json(file).compactionThreshold, 55);

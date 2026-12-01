@@ -53,9 +53,10 @@ function readers(codexUsed, geminiLeft) {
   };
 }
 
-test('ladders follow quota pace, unknown counts as 100, and dualAudit stays cross-provider', async (t) => {
+test('a short pool moves last, healthy pools keep ladder order, and dualAudit stays cross-provider', async (t) => {
   const result = await setup(t).preflight(readers(90, 90));
-  assert.deepEqual(result.ladders.builderA, ['gemini-4-neon', 'claude-sonnet-5-5', 'gpt-6.2-sol']);
+  // Codex (10% left, half the window to go) is short; Antigravity's higher score does not jump Sonnet.
+  assert.deepEqual(result.ladders.builderA, ['claude-sonnet-5-5', 'gemini-4-neon', 'gpt-6.2-sol']);
   assert.deepEqual(result.ladders.dualAudit, ['claude-opus-5-5', 'gemini-4-carbon']);
   assert.equal(result.quota.stale, false);
   assert.equal(result.quota.checkedAt, at(0));
@@ -63,6 +64,17 @@ test('ladders follow quota pace, unknown counts as 100, and dualAudit stays cros
   assert.ok(result.quota.scores['antigravity:standard'] > 100);
   assert.ok(result.quota.scores['codex:standard'] < 100);
   assert.equal(result.quota.scores['claude:standard'], null);
+});
+
+test('a short pool drops one capability band, not below last-resort models', async (t) => {
+  const box = setup(t);
+  const base = config();
+  base.ladders.builderA = ['gpt-6.2-sol', 'gemini-4-hydrogen', 'gemini-4-neon', 'gpt-6-luna', 'claude-haiku-5-5'];
+  write(box.path('auto-build.config.json'), base);
+  // Antigravity is short: Neon (band 2) drops to 1, still ahead of band-0 Luna and Haiku; Hydrogen (band 1) drops to 0, behind them.
+  const result = await box.preflight(readers(10, 5));
+  assert.deepEqual(result.ladders.builderA,
+    ['gpt-6.2-sol', 'gemini-4-neon', 'gpt-6-luna', 'claude-haiku-5-5', 'gemini-4-hydrogen']);
 });
 
 test('unknown quota keeps the ladder order', async (t) => {

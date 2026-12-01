@@ -37,22 +37,22 @@ Type `$auto-build <task>` in T3 Code to plan, build, test, and review a coding t
 1. **Install the CLI and run setup.** Installing globally puts `t3-auto-build` on your `PATH`, which lets the `$auto-build` skill run preflight, quota, and reference commands automatically (without it on `PATH`, the skill falls back to reading cooldown and availability files directly):
 
    ```sh
-   npm install -g t3-auto-build@3.0.2
+   npm install -g t3-auto-build@3.1.0
    t3-auto-build init
    ```
 
    Prefer not to install globally? Run it directly with `npx`:
 
    ```sh
-   npx t3-auto-build@3.0.2 init
+   npx t3-auto-build@3.1.0 init
    ```
 
-   `init` asks which plans you have and sets everything up. To skip the prompts, pass your plan IDs directly (for example: `npx t3-auto-build@3.0.2 init --claude-tier max --codex-tier plus --antigravity-tier pro --yes`).
+   `init` asks which plans you have and sets everything up. To skip the prompts, pass your plan IDs directly (for example: `npx t3-auto-build@3.1.0 init --claude-tier max --codex-tier plus --antigravity-tier pro --yes`).
 
 2. **Check the install:**
 
    ```sh
-   npx t3-auto-build@3.0.2 doctor
+   npx t3-auto-build@3.1.0 doctor
    ```
 
 3. **Restart T3 Code** (and any open Claude Code sessions). Hooks and `settings.json` only load at startup.
@@ -94,10 +94,10 @@ Add any of these right after `$auto-build` (for example, `$auto-build --budget -
 
 ## FAQ & troubleshooting
 
-- **How does it handle quota?** It uses your standard models first and keeps limited premium models only as backup. It pauses a provider or model pool that has 3% or less left, and lifts that pause on the next check if the quota resets early. Add `--budget` to use less quota, or run `npx t3-auto-build@3.0.2 quota status` to see active pauses. When the 12-hour availability cache is stale, `preflight` / `check-models` sends a tiny probe per standard model; if an API key env var (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) is set in your shell, provider CLIs may bill probes to your API account.
+- **How does it handle quota?** It uses your standard models first and keeps limited premium models only as backup. It pauses a provider or model pool that has 3% or less left, and lifts that pause on the next check if the quota resets early. Add `--budget` to use less quota, or run `npx t3-auto-build@3.1.0 quota status` to see active pauses. When the 12-hour availability cache is stale, `preflight` / `check-models` sends a tiny probe per standard model; if an API key env var (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) is set in your shell, provider CLIs may bill probes to your API account.
 - **What about privacy?** `t3-auto-build` itself has zero dependencies, makes no network requests, and keeps its caches and run ledger on your machine. It does invoke your installed provider CLIs (`claude`, `codex`, `agy`), which send live prompts and usage checks to those providers using your existing logins.
-- **How do I update?** Run `npx t3-auto-build@3.0.2 init --yes` (or, if installed globally, run `npm install -g t3-auto-build@3.0.2`, then `t3-auto-build init --yes`), then restart T3 Code. Your edited files are preserved unless you pass `--force` (which backs them up first). An edited hook file stops `init` until you use `--force`. Coming from 1.x or 2.x? Run `npx t3-auto-build@3.0.2 upgrade` instead (`init --yes` keeps the old config format).
-- **How do I uninstall?** Run `npx t3-auto-build@3.0.2 uninstall`, then restart T3 Code. It removes installed files and caches while keeping files you edited, your cooldown file, and your run ledger. If installed globally, also run `npm uninstall -g t3-auto-build`.
+- **How do I update?** Run `npx t3-auto-build@3.1.0 init --yes` (or, if installed globally, run `npm install -g t3-auto-build@3.1.0`, then `t3-auto-build init --yes`), then restart T3 Code. Your edited files are preserved unless you pass `--force` (which backs them up first). An edited hook file stops `init` until you use `--force`. Coming from 1.x or 2.x? Run `npx t3-auto-build@3.1.0 upgrade` instead (`init --yes` keeps the old config format).
+- **How do I uninstall?** Run `npx t3-auto-build@3.1.0 uninstall`, then restart T3 Code. It removes installed files and caches while keeping files you edited, your cooldown file, and your run ledger. If installed globally, also run `npm uninstall -g t3-auto-build`.
 - **Why did `doctor` warn about a missing CLI?** Warnings about a provider CLI you only use inside T3 Code (or optional tools like `rg` / `sg`) are informational (exit code `0`) and do not stop `$auto-build` from working. If hooks do not seem active, restart T3 Code.
 
 ---
@@ -114,21 +114,22 @@ safety guardrails: a coding-discipline `CLAUDE.md`, reusable slash commands (`/f
 hooks.
 
 - **Subscription profiles:** tell `init` your Claude, Codex and Antigravity plans; models, ladders and parallelism follow.
+- **Capability-ranked ladders:** each role tries the strongest model for that kind of work first, across providers; see [Subscription tiers](#subscription-tiers).
 - **Parallel waves:** larger tasks are split into file-disjoint waves with checks between them.
 - **Guardrails:** hooks block secret-file edits, destructive Git/`rm` commands, and disallowed `delegate_task` calls.
 - **Quota aware:** cooldown locks and an availability cache keep delegation away from exhausted or restricted models.
 - **Careful installs:** `init` keeps your edited files unless you pass `--force`, which backs them up first.
-- **One-call preflight:** [`preflight --json`](#preflight) reports locks, ladders, git baseline and resume state.
-- **Smaller context:** the rendered `auto-build` skill is over 70% smaller than in 2.2 (about 5.0 to 6.0 KiB across presets and tiers; the template is ~5.2 KB), with [reference text](#reference-text) loaded on demand. Compaction notes omit empty lines, and unguarded tools skip the guard checks.
+- **One-call preflight:** [`preflight`](#preflight) reports locks, quota-ordered ladders, git baseline and resume state; the skill routes from its ladders.
+- **Smaller context:** the rendered `auto-build` skill is over 70% smaller than in 2.2 (about 5.0 to 6.0 KiB across presets and tiers, under an 8 KiB cap; the template is ~5.2 KB), with [reference text](#reference-text) loaded on demand. Compaction notes omit empty lines, and unguarded tools skip the guard checks.
 - **Run stats and repair:** a local [run ledger](#run-ledger-and-stats) and [`doctor --fix`](#doctor---fix).
 - **Zero dependencies:** plain Node, 18.18 or newer.
 
 ### Read-only inspection & non-interactive examples
 
-Non-interactive fresh install with explicit tiers (from a clone, use `node bin/cli.mjs` in place of `npx t3-auto-build@3.0.2`):
+Non-interactive fresh install with explicit tiers (from a clone, use `node bin/cli.mjs` in place of `npx t3-auto-build@3.1.0`):
 
 ```sh
-npx t3-auto-build@3.0.2 init --claude-tier max --codex-tier plus --antigravity-tier pro --yes
+npx t3-auto-build@3.1.0 init --claude-tier max --codex-tier plus --antigravity-tier pro --yes
 ```
 
 `init` prints what it resolved:
@@ -149,14 +150,14 @@ Fill the `12h` availability cache (probes run only when the cache is stale; see
 [Availability checks](#availability-checks)):
 
 ```sh
-npx t3-auto-build@3.0.2 check-models
+npx t3-auto-build@3.1.0 check-models
 ```
 
 Read-only inspection commands (no config writes, no live probes):
 
-- Active quota cooldown locks: `npx t3-auto-build@3.0.2 quota status`
-- Availability cache age, model status, and drift counts: `npx t3-auto-build@3.0.2 availability status`
-- Preview model drift promotions without probing or writing: `npx t3-auto-build@3.0.2 sync-models --apply --dry-run`
+- Active quota cooldown locks: `npx t3-auto-build@3.1.0 quota status`
+- Availability cache age, model status, and drift counts: `npx t3-auto-build@3.1.0 availability status`
+- Preview model drift promotions without probing or writing: `npx t3-auto-build@3.1.0 sync-models --apply --dry-run`
 
 The skill calls `t3-auto-build ...`. From a clone, `npm link` puts that command on `PATH`.
 Without it the skill reads the cooldown and availability files directly.
@@ -176,11 +177,11 @@ tier.
 | claude | `max` | yes | `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5` | `claude-fable-5-2` | 2 | – |
 | claude | `ultra` | yes | `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5` | `claude-fable-5-2` | 3 | – |
 | claude | `team-standard` | yes | `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5` | – | 1 | – |
-| claude | `team-premium` | yes | `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5` | – | 2 | – |
+| claude | `team-premium` | yes | `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5` | `claude-fable-5-2` | 2 | – |
 | claude | `api` | yes | `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5` | `claude-fable-5-2` | 3 | API usage is billed per token |
 | codex | `none` | no | – | – | 0 | no Codex subscription selected |
-| codex | `free` | yes | `gpt-6-luna`, `gpt-5.6-terra`, `gpt-5.6-luna` | – | 1 | – |
-| codex | `go` | yes | `gpt-6-luna`, `gpt-5.6-terra`, `gpt-5.6-luna` | – | 1 | – |
+| codex | `free` | yes | `gpt-6-luna` | – | 1 | – |
+| codex | `go` | yes | `gpt-6-luna` | – | 1 | – |
 | codex | `plus` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6.2-sol` | `gpt-6-astra`, `gpt-6.2-astra` | 1 | – |
 | codex | `pro-100` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6.2-sol` | `gpt-6-astra`, `gpt-6.2-astra` | 2 | – |
 | codex | `pro-200` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6.2-sol` | `gpt-6-astra`, `gpt-6.2-astra` | 2 | – |
@@ -188,8 +189,8 @@ tier.
 | codex | `business` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6.2-sol` | `gpt-6-astra`, `gpt-6.2-astra` | 2 | – |
 | codex | `api` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6.2-sol` | `gpt-6-astra`, `gpt-6.2-astra` | 3 | API usage is billed per token |
 | antigravity | `none` | no | – | – | 0 | no Antigravity subscription selected |
-| antigravity | `free` | yes | `gemini-4-hydrogen`, `gemini-4-neon` | – | 1 | – |
-| antigravity | `plus` | yes | `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon` | – | 1 | – |
+| antigravity | `free` | yes | `gemini-4-hydrogen` | – | 1 | – |
+| antigravity | `plus` | yes | `gemini-4-hydrogen` | – | 1 | – |
 | antigravity | `pro-trial` | yes | `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon` | – | 1 | – |
 | antigravity | `pro` | yes | `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon` | `claude-sonnet-5-5`, `claude-opus-5-5` | 2 | – |
 | antigravity | `ultra-5x` | yes | `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon` | `claude-sonnet-5-5`, `claude-opus-5-5` | 2 | – |
@@ -199,10 +200,16 @@ tier.
   windows are estimates.
 - `api` tiers are billed per token. Their models are excluded (and listed as plan-restricted)
   unless you pass `--allow-usage-credits`.
-- Ladders use native standard models first, interleaving providers. Scarce models come last, as
-  overflow or escalation. On Codex `plus`, `gpt-6-astra` and `gpt-6.2-astra` are included in the
-  scarce `astra` overflow pool (rather than standard rotation) due to tight rolling limits
+- Ladders are ordered by capability for each slot. Every model has a band per slot in `lib/plans.mjs`
+  (3 frontier, 2 strong, 1 fallback, 0 last resort). Providers take turns only inside a band, so
+  Builder A (UI, multi-file) starts with Claude Opus 5.5 and Builder B (algorithms, debugging) with
+  the band-3 algorithm models. Triage models (Haiku, Luna) trail every capable builder. Gemini 4
+  Carbon plans and audits only; it never builds or tests.
+- Scarce models come last, as overflow or escalation. On Codex `plus`, `gpt-6-astra` and
+  `gpt-6.2-astra` are in the scarce `astra` overflow pool due to tight rolling limits
   (~5–45 local tasks per 5-hour window plus weekly cap).
+- An existing config keeps its ladders and models after a package update. `init --reset-ladders`
+  rebuilds them from the current catalog for your saved tiers, after a backup.
 
 ### Parent model
 
@@ -210,8 +217,8 @@ The parent is the model of the orchestrating Claude session. It needs an eligibl
 
 | Claude tier | Default parent / effort | `--parent` options |
 |---|---|---|
-| `pro`, `team-standard`, `team-premium` | `sonnet` / `medium` (team-premium: `opus`) | `sonnet`, `opus` |
-| `max`, `ultra`, `api` | `opus` / `medium` | `sonnet`, `opus`, `fable` |
+| `pro`, `team-standard` | `sonnet` / `medium` | `sonnet`, `opus` |
+| `max`, `ultra`, `team-premium`, `api` | `opus` / `medium` | `sonnet`, `opus`, `fable` |
 
 An `api` tier counts only with `--allow-usage-credits`.
 
@@ -227,7 +234,7 @@ Antigravity `pro`, `ultra-5x` and `ultra-20x` also host `claude-sonnet-5-5` and 
 in the scarce pool `third-party-claude`.
 
 - Reach them in `delegate_task` only with an explicit `provider: "antigravity"` and the unprefixed
-  model ID (in config ladders, written as `antigravity:claude-opus-5-5@medium`).
+  model ID (in config ladders, written as `antigravity:claude-opus-5-5`).
 - A bare `claude-*` model always resolves to native Claude, never to Antigravity.
 - A model the named provider does not host, or two different providers in one call, is blocked.
 
@@ -354,8 +361,8 @@ enabled automatically — [`pre-tool-use.mjs`](#hooks) enforces the allowlist in
 3. **After a `t3-auto-build` catalog update:** New installs pick up the updated default roster from
    `lib/plans.mjs` automatically. On an existing v2 or v3 config, re-running `init` with the *same* tiers
    intentionally preserves your current `models`, `allowlist`, and `ladders` so custom edits are
-   never overwritten; to rebuild from the latest catalog, remove (or back up)
-   `auto-build.config.json` and re-run `init` with your tier flags.
+   never overwritten. To rebuild from the latest catalog, run `t3-auto-build init --reset-ladders --yes`
+   (v3 config; it backs up the old file).
 
 ## Catalog overrides
 
@@ -409,14 +416,14 @@ Unless the config has `"allowFastModes": true`, a `delegate_task` call is blocke
 
 ## auto-build workflow
 
-Triage sizes the task, `L2`/`L3` plan and build in waves (foundations, core, tests/docs), then verification runs with at most 2 fix rounds.
+Triage sizes the task, `L2`/`L3` plan and build in waves (foundations, core, tests/docs), then verification runs with at most 2 fix rounds. The orchestrator delegates every role (triage, architect, builder, tester, cross-provider auditor), in `--plan-only` and `--dry-run` runs too; it skips a role only when a flag or the level says so, and says so when it cannot delegate.
 
 ```mermaid
 flowchart TD
   A["You run $auto-build<br/>with a task"] --> B["Step 0: preflight<br/>quotas, locks, models"]
-  B --> C["Triage: size the job<br/>L0 tiny … L3 risky"]
-  C -->|"L0 / L1<br/>small"| D["One builder<br/>makes the change"]
-  C -->|"L2 / L3<br/>bigger"| E["Architect plans<br/>(L3: 2nd provider checks)"]
+  B --> C["Triage delegate: size the job<br/>L0 tiny … L3 risky, shape A or B"]
+  C -->|"L0 / L1<br/>small"| D["One builder delegate<br/>(Shape A or B ladder)"]
+  C -->|"L2 / L3<br/>bigger"| E["Architect delegate plans<br/>(L3: 2nd provider checks)"]
   E --> F["Builders work in waves<br/>1 foundations, 2 core,<br/>3 tests &amp; docs"]
   F --> G["Blind tester<br/>adds edge-case tests"]
   D --> H{"Tests + audit<br/>(another provider;<br/>L0: self-check)"}
@@ -427,7 +434,7 @@ flowchart TD
   H -->|"all good"| J["Report + Model Trace<br/>(commit with --commit)"]
 ```
 
-1. **Step 0:** one [`preflight --json`](#preflight) call checks availability (`12h`-cached) and lock
+1. **Step 0:** one [`preflight`](#preflight) call (the short text output, read in full) checks availability (`12h`-cached) and lock
    rechecks, reads [provider quota](#quota-readers-and-pace), and returns locks, live ladders, the
    `git status` baseline and resume state. When the
    [parent model's](#parent-model) weekly quota is known and under 20%, `preflight` adds a warning
@@ -435,7 +442,8 @@ flowchart TD
    Without the CLI on `PATH`, the skill reads the availability and cooldown files directly.
 2. **Triage:** write a short `REPO_BRIEF` (using the cached `.claude/repo-profile.md`) that names
    the top callers of changed interfaces and marks the rest `unverified`, then pick the level `L0` to
-   `L3` and work shape `A` (multi-file, UI) or `B` (algorithms, debugging). `L3` covers auth, security,
+   `L3` and work shape `A` (multi-file, UI) or `B` (algorithms, debugging). Each shape has its own
+   capability-ranked Builder, Tester and Auditor ladders. `L3` covers auth, security,
    payments, databases, concurrency and crypto, plus changes to untrusted-input parsing, filesystem
    path resolution, outbound network calls or secret handling.
 3. **Plan** (`L2`/`L3`), cross-checked by another provider on `L3` when available.
@@ -467,7 +475,7 @@ State and resuming:
 
 - **Resumable state:** Runs that edit code (plus `--plan-only` runs) save
   `.claude/auto-build-state.json` (`flags`, `completedWaves`, `modifiedFiles`, `remaining`,
-  `blockers`) after each wave or step and keep it gitignored.
+  `blockers`) after each wave or step and keep it gitignored. A run that ends `DONE` deletes it.
 - **Resuming & quota exhaustion:** `$auto-build --resume` restores saved state (newly typed flags
   win), skips completed waves, and stops if the file is missing or invalid. When quota runs out,
   state is saved so you can resume later.
@@ -498,9 +506,9 @@ restrictions):
 
 | Goal / task type | Practical starting models |
 |---|---|
-| Saving primary quota, lightweight triage, or small tasks | `gemini-4-neon`, `gpt-6-luna` |
+| Saving primary quota, lightweight triage, or small tasks | `gemini-4-neon`, `gemini-4-hydrogen` |
 | General multi-file or UI orchestration | `claude-sonnet-5-5`, `gemini-4-neon` |
-| Deeper debugging, architecture, or high-risk `L2`/`L3` coordination | `gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-6.1-sol`, `claude-opus-5-5`, `gemini-4-carbon` |
+| Deeper debugging, architecture, or high-risk `L2`/`L3` coordination | `claude-opus-5-5`, `gemini-4-carbon`, `gpt-6.2-sol`, `gpt-6.1-sol` |
 
 Three practical nuances to keep in mind:
 
@@ -574,6 +582,7 @@ t3-auto-build --version | --help
 | `--antigravity-tier <tier>` | init | `none`, `free`, `plus`, `pro-trial`, `pro`, `ultra-5x`, `ultra-20x`. |
 | `--parent <model>` | init | `sonnet`, `opus` or `fable`. See [parent model](#parent-model). |
 | `--allow-usage-credits` | init | Include per-token `api` tiers. Needs a tier or a v2/v3 config. |
+| `--reset-ladders` | init | Rebuild `models`, `allowlist` and `ladders` from the current catalog for your saved tiers, after a backup. Needs a v3 config. |
 | `--allow-fast-modes` | init | Permit fast or priority service modes. Needs a tier or a v2/v3 config. |
 | `--verified-org` | init | Record `verifiedOrg: true` in a v2/v3 config (informational metadata; not used by routing or hooks). |
 | `--skill-targets <mode\|list>` | init | `auto` (default: mirror `SKILL.md` to existing Codex, `.agents`, and T3 Antigravity skill roots), `none`, or comma-separated skill root directories. |
@@ -627,7 +636,7 @@ config file or an unreadable cooldown file.
 | `expiresAt` | `preflight.ttl` from now, or earlier when a lock or restriction lifts. |
 | `configHash` | Hash of the config file. Run again if it changes. |
 | `subscriptions`, `locks` | Your tiers (`null` on v1) and active cooldowns. |
-| `ladders` | Ladders minus non-allowlisted, retired, restricted, unavailable and locked models, scarce pools last, then by quota pace (unknown keeps ladder order). An exhausted ladder is empty. `--<provider>-only` in `--flags` filters them. |
+| `ladders` | Ladders minus non-allowlisted, retired, restricted, unavailable and locked models, scarce pools last; a pool short of quota (pace score under 50) drops one capability band; otherwise ladder order. An exhausted ladder is empty. `--<provider>-only` in `--flags` filters them. |
 | `quota` | `checkedAt`, `stale`, quota `windows` and pace `scores`. See [Quota](#quota). |
 | `canaries` | Locks to recheck through T3 (none with `--dry-run` in `--flags`). |
 | `warnings` | Advisory text. The [parent model](#parent-model) has a known weekly quota reading under 20%: it suggests `--budget` and never changes the parent. Empty when unknown or no parent is configured. `quota.claudeUsage: false` turns Claude quota off. |
@@ -727,7 +736,7 @@ v1 and v2 configs keep loading, with the retired list enforced. One command conv
 `schemaVersion: 3`:
 
 ```sh
-npx t3-auto-build@3.0.2 upgrade
+npx t3-auto-build@3.1.0 upgrade
 ```
 
 What `upgrade` does for both:
@@ -739,7 +748,7 @@ What `upgrade` does for both:
 - Re-renders the managed files you have not edited and updates `settings.json`.
 - Does nothing on a config that is already schema 3.
 
-Already on 3.x? Re-run `init` (for example `npx t3-auto-build@3.0.2 init --yes`). It keeps your plans and
+Already on 3.x? Re-run `init` (for example `npx t3-auto-build@3.1.0 init --yes`). It keeps your plans and
 settings and refreshes the skill, rules file, hooks and core files you have not edited. `doctor` warns
 when the installed files are older than the CLI.
 
@@ -760,7 +769,7 @@ added to `retiredModels`. The new [config keys](#configuration) use their defaul
 3. Set your real tiers:
 
    ```sh
-   npx t3-auto-build@3.0.2 init --claude-tier max --codex-tier pro-200 --antigravity-tier pro
+   npx t3-auto-build@3.1.0 init --claude-tier max --codex-tier pro-200 --antigravity-tier pro
    ```
 
    Until then no cross-hosted model or Claude scarce model is configured (Codex `plus` includes scarce `astra` overflow).
@@ -849,8 +858,12 @@ t3-auto-build quota check [subject] [--refresh] [--on-error] [--claude-usage] [-
 - A failed, timed-out (15 s) or unrecognized read is `unknown`; routing then keeps the ladder order.
 - Set `T3AB_QUOTA_READERS=off` (also `0` or `false`) to skip spawning provider quota CLIs and treat
   all live reads as `unknown`.
-- [Preflight](#preflight) orders eligible ladder entries by pace: the remaining percentage divided by
-  the share of the window still to run, lowest across the applicable windows. Scarce pools stay last.
+- [Preflight](#preflight) scores each pool's pace: the remaining percentage divided by the share of the
+  window still to run, lowest across the applicable windows. A pool scoring under 50 (less than half
+  the quota its window still needs) drops one capability band: it moves behind models of its own and
+  the next band but stays ahead of weaker ones, so a short Gemini 4 Neon still beats last-resort Haiku or
+  Luna. A model without a catalog band moves behind the rest. Otherwise the ladder's own order holds, so a
+  small quota difference never puts a weaker model first. Scarce pools stay last.
 - A window at or below `quota.minRemainingPct` locks its provider or pool until the reset. A longer
   lock is never shortened.
 - A later live read (`preflight` or `quota check`) lifts that threshold lock early when every window
@@ -924,8 +937,9 @@ A v1 config has no `schemaVersion` and may also use `tiers` and `planRestricted`
 
 - The existing file is always the base. Re-run `init` after editing to re-render the skill. The hooks
   read the file when they need it.
-- Changing tiers (or usage credits) rebuilds `models`, `allowlist` and `ladders`, after a backup. It
-  keeps your bans, switches, `quota` (threshold, cache TTL, `claudeUsage`, burst lock), effort, `modelIds` and `discovery`.
+- Changing tiers (or usage credits), or `--reset-ladders`, rebuilds `models`, `allowlist` and `ladders`, after a backup. It
+  keeps your bans, switches, `quota` (threshold, cache TTL, `claudeUsage`, burst lock), effort, `modelIds`, `discovery`,
+  `telemetry`, `preflight`, `catalogOverrides` and your `retiredModels` entries. Plan restrictions are recomputed.
 - `--compaction` overrides the file. In a v1 config, a `--preset` that differs from the file's
   replaces the allowlist, ladders and default model and effort. Banned models typed at the prompt are
   added.
@@ -981,7 +995,7 @@ PreToolUse guards:
 - **Invalid payload:** a named tool whose `tool_input` is present but not an object is blocked.
 - **Secret files** (`Edit`, `Write`, `MultiEdit`): `.env` and `.env.*`, `.pem`, `.key`, `.p12`,
   `.pfx`, and paths containing `id_rsa` or `id_ed25519`.
-- **Git** (`Bash`): `git push --force`/`-f`, a `+ref` refspec push, and `git reset --hard`,
+- **Git** (`Bash`): `git push --force`/`-f`/`--mirror`, a `+ref` refspec push, and `git reset --hard`,
   including after git global options such as `-C` or `-c`.
 - **Recursive `rm`** (`Bash`; `-r`, `-rf`, `-fr`, `-r -f`, `--recursive`; `-f` not required): blocked
   when a target starts with `/`, `\`, `~`, a drive path such as `C:/`, `$HOME` or `%USERPROFILE%`;

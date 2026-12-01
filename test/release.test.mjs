@@ -25,7 +25,7 @@ test('release CLI flags and usage errors', (t) => {
 });
 
 test('package identity, dependencies, and packed file exclusions', () => {
-  assert.equal(pkg.version, '3.0.2');
+  assert.equal(pkg.version, '3.1.0');
   for (const value of [pkg.repository.url, pkg.homepage, pkg.bugs.url]) assert.match(value, /github\.com\/mirceas94\/T3-auto-build/);
   for (const k of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'bundledDependencies']) assert.ok(!pkg[k] || (Array.isArray(pkg[k]) ? pkg[k].length === 0 : Object.keys(pkg[k]).length === 0), `${k} must be empty`);
   for (const f of pkg.files) {
@@ -61,7 +61,7 @@ test('the changelog and security policy name the package version', () => {
     assert.match(security, topic);
   }
   const contributing = read(path.join(ROOT, 'CONTRIBUTING.md'));
-  for (const topic of ['lib/plans.mjs', 'MODELS', 'family', 'version', 'POOLS', 'scarceQuota', 'PREFERENCE', 'RETIRED_MODELS', 'test/plans.test.mjs']) {
+  for (const topic of ['lib/plans.mjs', 'MODELS', 'family', 'version', 'POOLS', 'scarceQuota', 'BANDS', 'RETIRED_MODELS', 'test/plans.test.mjs']) {
     assert.ok(contributing.includes(topic), topic);
   }
 });

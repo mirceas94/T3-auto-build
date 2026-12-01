@@ -68,7 +68,7 @@ test('tiers without a CLI or without usage credits warn and add no models', (t) 
   assert.match(free, /warning: claude free: Claude Code requires Pro/);
   const go = path.join(box.home, 'go');
   assert.doesNotMatch(run(go, { claudeTier: 'pro', codexTier: 'go' }), /warning: codex/);
-  assert.deepEqual(json(path.join(go, CONFIG)).allowlist.Codex, ['gpt-6-luna', 'gpt-5.6-terra', 'gpt-5.6-luna']);
+  assert.deepEqual(json(path.join(go, CONFIG)).allowlist.Codex, ['gpt-6-luna']);
   const api = path.join(box.home, 'api');
   assert.match(run(api, { claudeTier: 'pro', codexTier: 'api' }), /--allow-usage-credits/);
   assert.deepEqual(json(path.join(api, CONFIG)).allowlist.Codex, []);
@@ -248,4 +248,46 @@ test('summaryTable has a row per provider, the parent and the warnings', () => {
   assert.match(text, /^parent: opus \(medium\)$/m);
   assert.match(text, /^warning: codex api:/m);
   assert.doesNotMatch(text, /antigravity none:/);
+});
+
+test('--reset-ladders rebuilds the roster after a backup and keeps user settings', (t) => {
+  const box = sandbox(t);
+  run(box.target, tiers);
+  const current = json(box.path(CONFIG));
+  const edited = {
+    ...current,
+    ladders: { ...current.ladders, builderA: ['gpt-6-luna', 'claude-sonnet-5-5'] },
+    catalogOverrides: false,
+    retiredModels: [...current.retiredModels, 'gpt-5.6-luna'],
+    telemetry: { enabled: false },
+  };
+  write(box.path(CONFIG), edited);
+  // Plain and same-tier re-runs keep the edits.
+  run(box.target, {});
+  run(box.target, tiers);
+  assert.deepEqual(json(box.path(CONFIG)).ladders.builderA, ['gpt-6-luna', 'claude-sonnet-5-5']);
+
+  const output = run(box.target, { resetLadders: true });
+  const next = json(box.path(CONFIG));
+  assert.deepEqual(next.ladders, current.ladders);
+  assert.equal(next.catalogOverrides, false);
+  assert.ok(next.retiredModels.includes('gpt-5.6-luna'));
+  assert.deepEqual(next.telemetry, { enabled: false });
+  assert.match(output, /backed up: /);
+});
+
+test('--reset-ladders refuses a config older than v3 or without tiers', (t) => {
+  const box = sandbox(t);
+  write(box.path(CONFIG), { schemaVersion: 2, subscriptions: { claude: 'pro' } });
+  assert.throws(() => run(box.target, { resetLadders: true }), /--reset-ladders needs a v3 config/);
+  write(box.path(CONFIG), { schemaVersion: 3 });
+  assert.throws(() => run(box.target, { resetLadders: true }), /--reset-ladders needs a v3 config with saved tiers/);
+});
+
+test('enabling usage credits clears the plan restrictions it lifts', (t) => {
+  const box = sandbox(t);
+  run(box.target, { claudeTier: 'pro', codexTier: 'api' });
+  assert.ok(json(box.path(CONFIG)).planRestrictedModels.some((ref) => ref.startsWith('codex:')));
+  run(box.target, { allowUsageCredits: true });
+  assert.deepEqual(json(box.path(CONFIG)).planRestrictedModels, []);
 });

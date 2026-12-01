@@ -68,6 +68,7 @@ test('pre-tool-use blocks destructive commands', (t) => {
   const destructive = [
     'git push --force', 'git push -f', 'git push origin main --force', 'GIT PUSH --FORCE-with-lease',
     'git reset --hard HEAD~1', 'cd x && git  reset  --hard', 'rm -rf .', 'rm -rf /', 'rm -rf ~', 'rm -rf \\tmp',
+    'git push --mirror', 'git push origin --MIRROR',
   ];
   for (const command of destructive) blocked(box, bash(command), /destructive command/);
   for (const command of ['git push origin main', 'git reset --soft HEAD~1', 'rm -rf build', 'rm file']) allowed(box, bash(command));

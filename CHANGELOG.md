@@ -4,6 +4,31 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.1.0] - 2026-12-01
+
+### Changed
+
+- **Capability-ranked ladders (`lib/plans.mjs`):** every model has a capability band per role (3 frontier, 2 strong, 1 fallback, 0 last resort), from current benchmarks and vendor guidance. Ladders sort by band across providers, and providers alternate only between equal bands; this replaces the per-provider round-robin. Builder A (UI, multi-file) starts with Claude Opus 5.5; Builder B (algorithms, debugging) starts with the band-3 algorithm models. Triage models (Haiku, Luna) trail every capable builder, and Gemini 4 Carbon plans and audits but never builds or tests.
+- **Auditors:** GPT-6.1 Sol audits ahead of GPT-6.2 (the 6.2 models report blockers less reliably), and Dual Audit pairs the two strongest providers' top auditors.
+- **Effort:** planners run at high, Fable at high everywhere, and Gemini 4 Neon and Hydrogen build and test at high. Other roles follow the skill's per-level effort.
+- **Tier rosters:** Codex `free`/`go` get only `gpt-6-luna` (GPT-5.6 models are gone from Codex). Antigravity `free` and Google AI `plus` get only Gemini 4 Hydrogen. Claude `team-premium` adds Fable 5.2 (weekly cap) and the `fable` parent option.
+- **Quota pace (`preflight`):** a pool short of quota (pace score under 50) drops one capability band instead of overriding the order, so it never falls behind last-resort models; healthy pools keep the capability order.
+- **Delegation:** the skill delegates Triage, Architect, Builder, Tester and the cross-provider audit in every run, including `--plan-only` and `--dry-run`, and says so when it cannot.
+- **Skill:** Step 0 reads `preflight`'s full text output; unsettled `UNVERIFIED:` items go under `Not checked:`; the skill size cap is now 8 KiB.
+- **State file:** `remaining` names each pending wave or step and its files, and a run that ends `DONE` deletes the file.
+
+### Added
+
+- **`init --reset-ladders`:** rebuilds `models`, `allowlist` and `ladders` from the current catalog for your saved tiers, after a backup. A rebuild (this or a tier change) now also keeps `telemetry`, `preflight`, `catalogOverrides` and your `retiredModels` entries, and recomputes plan restrictions.
+
+### Security
+
+- **Git guard:** `git push --mirror` is blocked like `--force`.
+
+### Updating from 3.0.x
+
+Re-run `init --reset-ladders --yes` to move a saved config to the new ladders. Plain `init --yes` refreshes the skill and rules file and keeps your ladders.
+
 ## [3.0.2] - 2026-12-01
 
 ### Changed
@@ -268,6 +293,7 @@ See [Migrating from v1](README.md#migrating-from-v1).
 - Hardened the recursive `rm` guard, cooldown handling, the pre-compact state boundary and
   `sync-models --force`.
 
+[3.1.0]: https://github.com/mirceas94/T3-auto-build/compare/v3.0.2...v3.1.0
 [3.0.2]: https://github.com/mirceas94/T3-auto-build/compare/v3.0.1...v3.0.2
 [3.0.1]: https://github.com/mirceas94/T3-auto-build/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/mirceas94/T3-auto-build/compare/v2.2.0...v3.0.0
