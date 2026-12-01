@@ -42,7 +42,7 @@ State .claude/auto-build-state.json (`ref state`, gitignored): save per wave + d
 1 Triage (Tier 1 low; give it rules file): cache .claude/repo-profile.md (test/lint, conventions, isolation). REPO_BRIEF: files+lines, interfaces+callers, commands, level, shape. L0 1 file <20 lines (copy/CSS/rename), no logic/security risk; L1 contained; L2 multi-file; L3 auth/security/payments/DB/concurrency/crypto + rules-file triggers.
 Read rules file first. Pass brief; every Handoff Packet: owned files, files to read, contract, exit check, role+isolation rules ({{rulesPath}}).
 
-2 Plan (L2/L3): Architect high (budget medium): disjoint waves, contracts (shared: wave 1; parallel builders change them only if you decide), edge cases, tests. L3 Cross-Check: medium opposite-provider Architect (not budget/one-provider). Architect writes .claude/auto-build-plan.md, returns path+waves; link it (`ref state`).
+2 Plan (L2/L3): Architect high (budget medium): disjoint waves, contracts (shared: wave 1; parallel builders change them only if you decide), edge cases, tests. L3 Cross-Check: medium opposite-provider Plan checker (not budget/one-provider). Architect writes .claude/auto-build-plan.md, returns path+waves; link it (`ref state`).
 
 3 Build: L0 Tier 1 low; L1 medium (budget low; ladder @effort wins). L2/L3: waves foundations, core, tests/docs; at most {{maxParallelBuilders}} builders in parallel, one owner/file; L3 high (budget medium). Per wave: 3.5, exit checks, typecheck, fix.
 3.5 Diff Guard: vs baseline+plan, revert unrelated edits/weakened tests.

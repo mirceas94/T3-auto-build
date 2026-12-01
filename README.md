@@ -488,10 +488,12 @@ State and resuming:
   Tester. Edit or delete the file freely.
 - **Plan file:** in L2/L3 runs and `--plan-only`, the Architect writes the plan (waves, contracts,
   edge cases, tests; at most 40 lines for L2, 60 for L3) to `.claude/auto-build-plan.md`
-  (gitignored) and returns only the path and wave list. The report links the file,
-  so it opens in T3's file panel. Edit it, then run `$auto-build --resume` to build your edited
-  plan: `preflight` prints `plan: … edited since saved`, and an Architect checks your edit before
-  any build. A run that ends `DONE` deletes it.
+  (gitignored) and returns only the path and wave list. An Architect that cannot write files
+  returns the plan and the skill writes it. The report links the file, so it opens in T3's file
+  panel. Edit it, then run `$auto-build --resume` to build your edited plan (a saved
+  `--plan-only` is dropped): `preflight` prints `plan: … edited since saved`, and an Architect
+  checks your edit before any build. The blind Tester never reads it. A run that ends `DONE`
+  deletes it if that run wrote or built from it.
 
 | Flag | Effect |
 |---|---|
@@ -656,7 +658,7 @@ config file or an unreadable cooldown file.
 | `baseline` | `git status --short` lines. |
 | `resume` | `null` without `.claude/auto-build-state.json`; else `valid`, `file` and `state` or `error`. The text output adds `resume: routing changed` when a saved `models` entry is not in the live ladders. |
 | `lessons` | The last 20 `- ` lines of `.claude/auto-build-lessons.md`, cleaned; `[]` without the file. |
-| `plan` | `null` without `.claude/auto-build-plan.md`; else `file`, `waves` (count of `- Wave <n>` lines) and `edited` (changed after the state file was last saved). |
+| `plan` | `null` without `.claude/auto-build-plan.md`; else `file`, `waves` (count of `- Wave <n>` lines under `## Waves`) and `edited` (changed after the state file was last saved). |
 
 ### Reference text
 

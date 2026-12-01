@@ -159,8 +159,11 @@ test('resume names saved models that left the live ladders', async (t) => {
   write(path.join(box.dir, '.claude', 'auto-build-state.json'), { models: [`${live}@high`, 'gpt-0-gone', 'gpt-0-gone'] });
   const text = formatPreflight(await box.preflight());
   assert.match(text, /^resume: routing changed, not in live ladders: gpt-0-gone; use live ladders$/m);
-  write(path.join(box.dir, '.claude', 'auto-build-state.json'), { models: [live] });
+  // Provider prefixes, @effort, case and non-string entries never count as a change.
+  write(path.join(box.dir, '.claude', 'auto-build-state.json'), { models: [live, `codex:${live}@high`, live.toUpperCase(), null, 5, {}] });
   assert.doesNotMatch(formatPreflight(await box.preflight()), /routing changed/);
+  write(path.join(box.dir, '.claude', 'auto-build-state.json'), { models: Array.from({ length: 25 }, (_, i) => `gone-${i}`) });
+  assert.match(formatPreflight(await box.preflight()), /gone-19 \+5 more; use live ladders$/m);
 });
 
 test('the plan line counts waves and flags edits made after the state was saved', async (t) => {
@@ -169,7 +172,7 @@ test('the plan line counts waves and flags edits made after the state was saved'
   const plan = path.join(box.dir, '.claude', 'auto-build-plan.md');
   const state = path.join(box.dir, '.claude', 'auto-build-state.json');
   fs.mkdirSync(path.dirname(plan), { recursive: true });
-  fs.writeFileSync(plan, '# task\r\n## Waves\r\n- Wave 1: a.mjs - base\r\n- Wave 2: b.mjs - core\r\n## Tests\r\n- not a wave\r\n');
+  fs.writeFileSync(plan, '# task\r\n## Waves\r\n- Wave 1: a.mjs - base\r\n- Wave 2: b.mjs - core\r\n## Contracts\r\n- Wave 1 exports foo\r\n## Tests\r\n- not a wave\r\n');
   assert.deepEqual((await box.preflight()).plan, { file: plan, waves: 2, edited: false }, 'no state file');
   write(state, { remaining: ['2'] });
   const older = new Date(Date.now() - 60_000);
