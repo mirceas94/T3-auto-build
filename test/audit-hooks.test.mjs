@@ -352,7 +352,7 @@ test('A: holder past tiny staleMs leaves successor lock intact in finally', asyn
       fs.writeFileSync(readyFile, 'ready');
       const deadline = Date.now() + 8000;
       while (!fs.existsSync(releaseFile) && Date.now() < deadline) Atomics.wait(waitBuf, 0, 0, 10);
-    }, { staleMs: 30, timeoutMs: 2000, pollMs: 10 });
+    }, { staleMs: 200, timeoutMs: 2000, pollMs: 10 });
   `;
   const successorScript = `
     import fs from 'node:fs';
@@ -363,15 +363,15 @@ test('A: holder past tiny staleMs leaves successor lock intact in finally', asyn
       fs.writeFileSync(readyFile, fs.readFileSync(file + '.lock', 'utf8'));
       const deadline = Date.now() + 8000;
       while (!fs.existsSync(releaseFile) && Date.now() < deadline) Atomics.wait(waitBuf, 0, 0, 10);
-    }, { staleMs: 30, timeoutMs: 5000, pollMs: 10 });
+    }, { staleMs: 200, timeoutMs: 5000, pollMs: 10 });
   `;
 
   const holder = runAsync(['--input-type=module', '-e', holderScript, file, holderReady, releaseHolder], {
     cwd: box.dir, env: box.env,
   });
   await waitForFile(holderReady);
-  // Let the holder's lock age past staleMs (30ms) so the successor reclaims it.
-  await new Promise((resolve) => setTimeout(resolve, 80));
+  // Let the holder's lock age past staleMs (200ms) so the successor reclaims it.
+  await new Promise((resolve) => setTimeout(resolve, 600));
 
   const successor = runAsync(['--input-type=module', '-e', successorScript, file, successorReady, releaseSuccessor], {
     cwd: box.dir, env: box.env,
