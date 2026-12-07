@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mergeSettings, unmergeSettings } from '../lib/settings.mjs';
+import { HOOKS, mergeSettings, unmergeSettings } from '../lib/settings.mjs';
 
 const merge = (data, previous, parent = { model: 'opus', effort: 'high' }) =>
   mergeSettings(data, 'C:/config', 35, previous, parent);
@@ -40,4 +40,13 @@ test('unmerge removes only unchanged managed settings and keeps unrelated keys',
   assert.equal(result.effortLevel, 'user-effort');
   assert.equal(result.theme, 'dark');
   assert.equal(result.extra, 7);
+});
+
+test('PreToolUse hook matcher covers deferred tool_call wrappers as well as delegate_task', () => {
+  const pre = HOOKS.find((h) => h.event === 'PreToolUse');
+  assert.ok(pre);
+  const matcher = new RegExp(`^(?:${pre.matcher})$`);
+  for (const tool of ['Edit', 'Write', 'MultiEdit', 'Bash', 'delegate_task', 'mcp__t3-code__delegate_task', 'tool_call', 'mcp__t3-code__tool_call']) {
+    assert.match(tool, matcher, tool);
+  }
 });

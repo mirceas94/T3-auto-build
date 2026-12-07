@@ -113,6 +113,7 @@ test('getReference renders every topic with this installation\'s paths and model
   assert.ok(text.cooldowns.includes(`${base}/auto-build-cooldowns.json`));
   assert.match(text.cooldowns, /codex:gpt-6-astra \[astra\]/);
   assert.match(text.cooldowns, /recheck-via-t3 canary/);
+  assert.match(text.cooldowns, /quota clear provider:<provider> --keep-pools/);
   assert.match(text.state, /^## Run state/);
   assert.ok(text.state.includes(`${base}/${LEDGER_FILE}`));
   assert.match(text.rules, /## Output format/);
@@ -160,4 +161,35 @@ test('CLI trace record, stats and ref', (t) => {
   write(box.path('auto-build.config.json'), { ...config(), telemetry: { maxBytes: 1 } });
   ok('trace', 'record', '--step', 'a');
   assert.equal(read(box.path(`${LEDGER_FILE}.1`)), before);
+});
+
+test('recordTrace honors telemetry.enabled: false directly, uses file lock, and summarizeStats includes rotated .1 entries', (t) => {
+  const box = sandbox(t);
+  write(box.path('auto-build.config.json'), { ...config(), telemetry: { enabled: false } });
+  // Invalid entry still throws usage error even when telemetry is disabled.
+  assert.throws(() => recordTrace(box.target, {}), usage(/needs a step/));
+  assert.equal(recordTrace(box.target, { step: 'build', model: 'claude-opus-5-5' }), null);
+  assert.equal(fs.existsSync(box.path(LEDGER_FILE)), false);
+
+  // Re-enable telemetry and rotate into .1; summarizeStats counts both .1 and current within window.
+  const now = Date.parse('2026-02-01T00:00:00Z');
+  const ago = (days) => new Date(now - days * DAY).toISOString();
+  write(box.path('auto-build.config.json'), { ...config(), telemetry: { enabled: true } });
+  const first = recordTrace(box.target, { ts: ago(2), step: 'run' });
+  assert.equal(first.step, 'run');
+  recordTrace(box.target, { ts: ago(2), step: 'build', provider: 'claude', model: 'claude-opus-5-5', durationMs: 1000 });
+  // Force rotation to .1 on the next write.
+  recordTrace(box.target, { ts: ago(1), step: 'audit', provider: 'antigravity', model: 'gemini-4-carbon', outcome: 'REJECTED', durationMs: 3000 }, { maxBytes: 1 });
+  assert.ok(fs.existsSync(box.path(`${LEDGER_FILE}.1`)));
+
+  const stats = summarizeStats(box.target, { days: 30, now });
+  assert.equal(stats.totalRuns, 1);
+  assert.equal(stats.totalSteps, 2);
+  assert.equal(stats.auditRejections, 1);
+  assert.equal(stats.avgDurationMs, 2000);
+  assert.deepEqual(stats.byProvider, { claude: 1, antigravity: 1 });
+
+  // Lock contention surfaces as CliError rather than corrupting or crashing unlocked.
+  write(box.path(`${LEDGER_FILE}.lock`), '99999:held\n');
+  assert.throws(() => recordTrace(box.target, { step: 'build' }, { timeoutMs: 25 }), (error) => error instanceof CliError && /timed out waiting for lock/.test(error.message));
 });

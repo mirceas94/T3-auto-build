@@ -12,6 +12,7 @@ auto-build-quota.json
 .claude/settings.local.json
 
 # Local planning notes, not for the package
+ROADMAP.md
 .claude/quota-plan.md
 .claude/v2-contract.md
 assets/avatar.jpg

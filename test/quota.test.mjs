@@ -15,7 +15,7 @@ import {
   applicableWindows, applyQuotaLocks, isProviderFresh, lockKeyForWindow, paceScore, parseAntigravityUsage,
   parseClaudeUsage, parseCodexRateLimits, readProviderQuota, readQuotaCache, refreshQuota, sanitizeWindow,
 } from '../lib/quota/usage.mjs';
-import { CliError } from '../lib/paths.mjs';
+import { CliError, PACKAGE_VERSION } from '../lib/paths.mjs';
 import { countdown, quotaCheck, quotaClear, quotaSet, quotaStatus } from '../lib/quota.mjs';
 import { sandbox, json, write } from './helpers.mjs';
 
@@ -966,4 +966,25 @@ test('NIT 4: quotaCheck with burstLockMs 0 skips writing expired burst lock and 
   assert.equal(fs.existsSync(box.path(COOLDOWN_FILE)), false);
   assert.match(logs.join('\n'), /burstLockMs=0/);
   assert.doesNotMatch(logs.join('\n'), /burst locked/);
+});
+
+test('Codex quota RPC initialize sends PACKAGE_VERSION in clientInfo', async () => {
+  const sent = [];
+  const res = await readProviderQuota('codex', {
+    which: () => '/usr/bin/codex',
+    rpcRunner: async (_bin, _args, exchange) => {
+      const queue = [
+        { id: 1, result: {} },
+        { id: 2, result: { rateLimits: { primary: { usedPercent: 10, windowDurationMins: 300, resetsAt: Math.floor((NOW + 3_600_000) / 1000) } } } },
+      ];
+      const result = await exchange({
+        send: (msg) => sent.push(msg),
+        receive: async (pred) => queue.find(pred),
+      });
+      return { ok: true, result };
+    },
+  });
+  assert.equal(res.status, 'ok');
+  const init = sent.find((c) => c.method === 'initialize');
+  assert.equal(init?.params?.clientInfo?.version, PACKAGE_VERSION);
 });

@@ -25,7 +25,7 @@ test('release CLI flags and usage errors', (t) => {
 });
 
 test('package identity, dependencies, and packed file exclusions', () => {
-  assert.equal(pkg.version, '3.1.0');
+  assert.equal(pkg.version, '3.1.1');
   for (const value of [pkg.repository.url, pkg.homepage, pkg.bugs.url]) assert.match(value, /github\.com\/mirceas94\/T3-auto-build/);
   for (const k of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'bundledDependencies']) assert.ok(!pkg[k] || (Array.isArray(pkg[k]) ? pkg[k].length === 0 : Object.keys(pkg[k]).length === 0), `${k} must be empty`);
   for (const f of pkg.files) {
@@ -51,7 +51,7 @@ test('release metadata and assets meet the published contract', () => {
 test('the changelog and security policy name the package version', () => {
   const changelog = path.join(ROOT, 'CHANGELOG.md');
   if (fs.existsSync(changelog)) {
-    const top = read(changelog).match(/^## .*$/m)?.[0] ?? '';
+    const top = read(changelog).match(/^## \[(?!Unreleased\b).*$/m)?.[0] ?? '';
     assert.ok(top.startsWith(`## [${pkg.version}]`), `top CHANGELOG entry is "${top}"`);
   }
   const security = read(path.join(ROOT, 'SECURITY.md'));

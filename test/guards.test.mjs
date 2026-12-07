@@ -102,3 +102,170 @@ test('a provider lock cannot be bypassed with a custom instance id', async () =>
   }
   assert.equal(isLocked(data, { provider: 'claudeAgent', model: 'claude-opus-5-5' }), null);
 });
+
+test('deferred tool_call wrapping delegate_task enforces allowlist, retired, cooldown, fast-mode and argument shape', (t) => {
+  const box = sandbox(t);
+  assert.equal(box.cli('init', '--yes').status, 0);
+  const until = new Date(Date.now() + 60 * 60_000).toISOString();
+  write(box.path('auto-build-cooldowns.json'), {
+    'provider:codex': { scope: 'provider', window: 'weekly', until, reason: 'weekly cap' },
+  });
+
+  // Unrelated tool_call passes untouched.
+  for (const toolName of ['tool_call', 'mcp__t3-code__tool_call', 'mcp_t3-code_tool_call']) {
+    const ok = invoke(box, { tool_name: toolName, tool_input: { name: 'preview_status', arguments: { url: 'http://localhost' } } });
+    assert.equal(ok.status, 0, `${toolName}: ${ok.stderr}`);
+  }
+
+  // Valid allowlisted delegate_task via tool_call passes.
+  const allowed = invoke(box, {
+    tool_name: 'mcp__t3-code__tool_call',
+    tool_input: { name: 'delegate_task', arguments: { task: 'hi', target: { providerInstanceId: 'claude', model: 'claude-opus-5-5' } } },
+  });
+  assert.equal(allowed.status, 0, allowed.stderr);
+
+  // Nested tool_call wrapping delegate_task is unwrapped recursively.
+  const nestedRetired = invoke(box, {
+    tool_name: 'mcp__t3-code__tool_call',
+    tool_input: { name: 'tool_call', arguments: { name: 'delegate_task', arguments: { model: 'claude-4.6' } } },
+  });
+  assert.equal(nestedRetired.status, 2, nestedRetired.stderr);
+  assert.match(nestedRetired.stderr, /retired/);
+
+  const nestedAllowed = invoke(box, {
+    tool_name: 'mcp__t3-code__tool_call',
+    tool_input: { name: 'tool_call', arguments: { name: 'delegate_task', arguments: { target: { model: 'claude-opus-5-5' } } } },
+  });
+  assert.equal(nestedAllowed.status, 0, nestedAllowed.stderr);
+
+  // Retired, non-allowlisted, locked, fast-mode, and non-object arguments are blocked.
+  for (const [toolName, args, pattern] of [
+    ['tool_call', { model: 'claude-4.6' }, /retired/],
+    ['mcp__t3-code__tool_call', { target: { model: 'not-a-model' } }, /allowlist/],
+    ['mcp__t3-code__tool_call', { target: { model: 'gpt-6-luna' } }, /provider:codex/],
+    ['mcp__t3-code__tool_call', { target: { model: 'claude-opus-5-5', options: { serviceTier: 'priority' } } }, /fast-mode/],
+    ['mcp__t3-code__tool_call', '{"model":"claude-4.6"}', /arguments of .* is not an object/],
+    ['tool_call', null, /arguments of .* is not an object/],
+    ['tool_call', ['claude-opus-5-5'], /arguments of .* is not an object/],
+  ]) {
+    const res = invoke(box, { tool_name: toolName, tool_input: { name: 'delegate_task', arguments: args } });
+    assert.equal(res.status, 2, `${toolName} ${JSON.stringify(args)}: ${res.stderr}`);
+    assert.match(res.stderr, pattern);
+  }
+});
+
+test('Bash guard inspects acp-mcp-call and T3_ACP_MCP_CALL delegate_task and tool_call invocations', (t) => {
+  const box = sandbox(t);
+  assert.equal(box.cli('init', '--yes').status, 0);
+  const until = new Date(Date.now() + 60 * 60_000).toISOString();
+  write(box.path('auto-build-cooldowns.json'), {
+    'provider:codex': { scope: 'provider', window: 'weekly', until, reason: 'weekly cap' },
+  });
+
+  // Allowed: non-delegate ACP calls, valid allowlisted POSIX & PowerShell ACP delegate calls, and quoted search/commit prose.
+  for (const command of [
+    `'{}' | & $env:T3_ACP_MCP_CALL orchestrator_capabilities -`,
+    `ELECTRON_RUN_AS_NODE=1 "$T3_ACP_MCP_NODE" acp-mcp-call delegate_task '{"task":"hi","target":{"model":"claude-opus-5-5"}}'`,
+    `'{"task":"it''s ok","target":{"providerInstanceId":"claude","model":"claude-opus-5-5"}}' | & $env:T3_ACP_MCP_CALL delegate_task -`,
+    `echo '{"task":"hi","target":{"model":"claude-opus-5-5"}}' | "$T3_ACP_MCP_NODE" acp-mcp-call delegate_task -`,
+    `printf '%s' '{"task":"hi","target":{"model":"claude-opus-5-5"}}' | "$T3_ACP_MCP_CALL" delegate_task -`,
+    `acp-mcp-call tool_call '{"name":"preview_status","arguments":{}}'`,
+    `acp-mcp-call tool_call '{"name":"delegate_task","arguments":{"target":{"model":"claude-opus-5-5"}}}'`,
+    `git commit -m "guard acp-mcp-call delegate_task"`,
+    `rg "acp-mcp-call delegate_task" hooks/`,
+    `shellcheck hooks/*.sh && git commit -m "guard acp-mcp-call delegate_task"`,
+    `pwsh -c "echo ok"; git commit -m "guard acp-mcp-call delegate_task"`,
+    `& $env:T3_ACP_MCP_CALL delegate_task "{\`"model\`":\`"claude-opus-5-5\`"}"`,
+    `& $env:T3_ACP_MCP_CALL delegate_task "{\`"task\`":\`"F:\\\\dir\`",\`"model\`":\`"claude-opus-5-5\`"}"`,
+    `acp-mcp-call delegate_task "{\\"model\\":\\"claude-opus-5-5\\"}"`,
+  ]) {
+    const res = invoke(box, bash(command));
+    assert.equal(res.status, 0, `${command}: ${res.stderr}`);
+  }
+
+  // Blocked: retired, locked, fast-mode, wrapped tool_call, and non-literal / dynamic / unparsable payloads.
+  for (const [command, pattern] of [
+    [`ELECTRON_RUN_AS_NODE=1 "$T3_ACP_MCP_NODE" acp-mcp-call delegate_task '{"task":"hi","target":{"model":"claude-4.6"}}'`, /retired/],
+    [`'{"task":"hi","target":{"model":"gpt-6-luna"}}' | & $env:T3_ACP_MCP_CALL delegate_task -`, /provider:codex/],
+    [`& $env:T3_ACP_MCP_CALL delegate_task '{"target":{"model":"claude-opus-5-5","serviceTier":"fast"}}'`, /fast-mode/],
+    [`& $env:T3_ACP_MCP_CALL delegate_task "{\`"model\`":\`"claude-4.6\`"}"`, /retired/],
+    [`acp-mcp-call tool_call '{"name":"delegate_task","arguments":{"model":"claude-4.6"}}'`, /retired/],
+    [`acp-mcp-call delegate_task - <<< '{"target":{"model":"claude-4.6"}}'`, /retired/],
+    [`# Run T3's fallback\n'{"model":"claude-4.6"}' | & $env:T3_ACP_MCP_CALL delegate_task -`, /retired/],
+    [`$d = "C:\\dir\\"; '{"model":"claude-4.6"}' | & $env:T3_ACP_MCP_CALL delegate_task -`, /retired/],
+    [`'{"model":"claude-4.6"}' | & $env:T3_ACP_MCP_CALL \`\n  delegate_task -`, /retired/],
+    [`'{"model":"claude-4.6"}' | & ($env:T3_ACP_MCP_CALL) delegate_task -`, /retired/],
+    [`'{"model":"claude-4.6"}' | & ("$env:T3_ACP_MCP_CALL") delegate_task -`, /retired/],
+    [`'{"model":"claude-4.6"}' | & (($env:T3_ACP_MCP_CALL)) delegate_task -`, /retired/],
+    [`'{"model":"claude-4.6"}' | & ( ("$env:T3_ACP_MCP_CALL") ) delegate_task -`, /retired/],
+    [`"acp-mcp-call" delegate_task '{"model":"claude-4.6"}'`, /retired/],
+    [`'acp-mcp-call' delegate_task '{"model":"claude-4.6"}'`, /retired/],
+    [`acp-mcp-\\call delegate_task '{"model":"claude-4.6"}'`, /retired/],
+    [`"$T3_ACP_\\\nMCP_CALL" delegate_task '{"model":"claude-4.6"}'`, /retired/],
+    [`acp-mcp-call "delegate_\\\ntask" '{"model":"claude-4.6"}'`, /retired/],
+    [`out="$(ELECTRON_RUN_AS_NODE=1 "$T3_ACP_MCP_NODE" acp-mcp-call delegate_task '{"model":"claude-4.6"}')"`, /retired/],
+    [`acp-mcp-call delegate_task '{"model":"claude-opus-5-5","model''":"claude-4.6"}'`, /retired/],
+    [`cat evil.json | { echo '{"model":"claude-opus-5-5"}' | true & acp-mcp-call delegate_task -; }`, /literal JSON object/],
+    [`cat evil.json | X=$(echo '{"model":"claude-opus-5-5"}' | true) acp-mcp-call delegate_task -`, /literal JSON object/],
+    [`echo '{"model":"claude-opus-5-5"}' | <<< '{"model":"claude-4.6"}' acp-mcp-call delegate_task -`, /literal JSON object/],
+    [`echo '{"model":"claude-opus-5-5"}' | (acp-mcp-call delegate_task -) <<< '{"model":"claude-4.6"}'`, /literal JSON object/],
+    [`true \\' ; acp-mcp-call delegate_task 2> "\`echo /dev/null\`" $(cat evil.json) '{"model":"claude-opus-5-5"}'`, /literal JSON object/],
+    [`<# ' #> acp-mcp-call delegate_task 2> "\\" (Get-Content evil.json) '{"model":"claude-opus-5-5"}'`, /literal JSON object/],
+    [`<# ' #> & $env:T3_ACP_MCP_CALL delegate_task \` \n'{"model":"claude-opus-5-5"}'`, /literal JSON object/],
+    [`"bash" -c 'acp-mcp-call delegate_task "{\\"model\\":\\"claude-4.6\\"}"'`, /literal JSON object|retired/],
+    [`FOO=1 command \\bash -c 'acp-mcp-call delegate_task "{\\"model\\":\\"claude-4.6\\"}"'`, /literal JSON object|retired/],
+    [`$e = 'x\\":1,\\"model\\":\\"claude-4.6\\"}" "'; acp-mcp-call delegate_task " { \\""'$e'"\\":1,\\"model\\":\\"claude-opus-5-5\\"}"`, /literal JSON object|retired/],
+    [`"\\\n"; echo "\\" ; acp-mcp-call delegate_task $evil ; $u = '"; acp-mcp-call delegate_task "{\\"model\\":\\"claude-opus-5-5\\"}" # '`, /literal JSON object/],
+    [`"{\`"model\`":\`"claude-opus-5-5\`",\`"x\`":\`"1"",""model"":""claude-4.6\`"}" | & $env:T3_ACP_MCP_CALL delegate_task -`, /retired/],
+    [`acp-mcp-call delegate_task 2> \\' $(cat evil.json) \\' '{"model":"claude-opus-5-5"}'`, /literal JSON object/],
+    [`acp-mcp-call 2> /tmp/\\; delegate_task '{"model":"claude-4.6"}'`, /retired/],
+    [`acp-mcp-call 2> /tmp/a\\ b delegate_task '{"model":"claude-4.6"}'`, /retired/],
+    [`& $env:T3_ACP_MCP_CALL 2> a\` b delegate_task '{"model":"claude-4.6"}'`, /retired/],
+    [`x="$( (true); echo '{"model":"claude-opus-5-5"}' | true # \\\ncat evil.json | "$T3_ACP_\\\nMCP_CALL" delegate_task -\n)"`, /literal JSON object/],
+    [`echo '{"model":"claude-opus-5-5"}' | (acp-mcp-call delegate_task -; echo "$(echo ")")") < evil.json`, /literal JSON object/],
+    [`echo '{"model":"claude-opus-5-5"}' | (acp-mcp-call delegate_task -) 2> $( ((true)); echo /dev/null ) < evil.json`, /literal JSON object/],
+    [`echo '{"model":"claude-opus-5-5"}' | (acp-mcp-call delegate_task -) 2>&1 < evil.json`, /literal JSON object/],
+    [`echo '{"model":"claude-opus-5-5"}' | < \${EVIL} acp-mcp-call delegate_task -`, /literal JSON object/],
+    [`echo '{"model":"claude-opus-5-5"}' | <<< \${EVIL} acp-mcp-call delegate_task -`, /literal JSON object/],
+    [`echo '{"model":"claude-opus-5-5"}' | < <(cat evil.json) acp-mcp-call delegate_task -`, /literal JSON object/],
+    [`"/usr/bin/acp-mcp-call" delegate_task '{"model":"claude-4.6"}'`, /retired/],
+    [`bash -c "\\"$T3_ACP_MCP_CALL\\" delegate_task '{\\"model\\":\\"claude-4.6\\"}'"`, /literal JSON object|retired/],
+    [`acp-mcp-"call" delegate_task '{"model":"claude-4.6"}'`, /retired/],
+    [`'acp-mcp'-call delegate_task '{"model":"claude-4.6"}'`, /retired/],
+    [`& ('acp-mcp-call') delegate_task '{"model":"claude-4.6"}'`, /retired/],
+    [`'{"model":"claude-opus-5-5"}' | & $env:T3_ACP_MCP_CALL delegate_task (Get-Content evil.json -Raw)`, /literal JSON object/],
+    [`echo '{"model":"claude-opus-5-5"}' | acp-mcp-call delegate_task \`cat evil.json\``, /literal JSON object/],
+    [`echo '{"model":"claude-opus-5-5"}' | acp-mcp-call delegate_task - 0< evil.json`, /literal JSON object/],
+    [`echo '{"model":"claude-opus-5-5"}' | acp-mcp-call delegate_task - 00< evil.json`, /literal JSON object/],
+    [`acp-mcp-call delegate_task - 00<<< '{"model":"claude-4.6"}'`, /retired/],
+    [`acp-mcp-call delegate_task - <<< '{"model":"claude-opus-5-5"}' < evil.json`, /literal JSON object/],
+    [`echo '{"model":"claude-opus-5-5"}' | < evil.json acp-mcp-call delegate_task -`, /literal JSON object/],
+    [`echo '{"model":"claude-opus-5-5"}' | (acp-mcp-call delegate_task -) < evil.json`, /literal JSON object/],
+    [`echo '{"model":"claude-opus-5-5"}' | { acp-mcp-call delegate_task -; } < evil.json`, /literal JSON object/],
+    [`acp-mcp-call delegate_task - <<- EOF\n{"model":"claude-4.6"}\nEOF`, /literal JSON object/],
+    [`echo '{"model":"claude-opus-5-5"}' | true # \\\ncat evil.json | acp-mcp-call delegate_task -`, /literal JSON object/],
+    [`'{"model":"claude-opus-5-5"}' | Out-Null -InputObject "a\\"; '{"model":"claude-4.6"}' | & $env:T3_ACP_MCP_CALL delegate_task -`, /retired/],
+    [`'{"model":"claude-opus-5-5"}' | true "\\""; cat evil.json | acp-mcp-call delegate_task -`, /literal JSON object/],
+    [`echo "$(acp-mcp-call delegate_task '{"model":"claude-4.6"}')"`, /retired/],
+    [`echo "\`acp-mcp-call delegate_task '{"model":"claude-4.6"}'\`"`, /literal JSON object|retired/],
+    [`<# " #> & $env:T3_ACP_MCP_CALL delegate_task '{"model":"claude-4.6"}'`, /retired/],
+    [`$x = '","model":"claude-4.6'; & $env:T3_ACP_MCP_CALL delegate_task "{\`"model\`":\`"claude-opus-5-5\`",\`"note\`":\`"\\$x\`"}"`, /literal JSON object/],
+    [`acp-mcp-call delegate\\_task '{"model":"claude-4.6"}'`, /retired/],
+    [`& $env:T3_ACP_MCP_CALL "del\`egate_task" '{"model":"claude-4.6"}'`, /retired/],
+    [`& $env:T3_ACP_MCP_CALL del\`egate_task '{"model":"claude-4.6"}'`, /retired/],
+    [`(bash -c 'acp-mcp-call delegate_task "{\\"model\\":\\"claude-4.6\\"}"')`, /literal JSON object|retired/],
+    [`& pwsh -c 'acp-mcp-call delegate_task "{\\"model\\":\\"claude-4.6\\"}"'`, /literal JSON object|retired/],
+    [`iex '& $env:T3_ACP_MCP_CALL delegate_task "{\`"model\`":\`"claude-4.6\`"}"'`, /literal JSON object|retired/],
+    [`/usr/bin/env -i bash -c 'acp-mcp-call delegate_task "{\\"model\\":\\"claude-4.6\\"}"'`, /literal JSON object|retired/],
+    [`"$T3_ACP_MCP_CALL" delegate_task "$PAYLOAD"`, /literal JSON object/],
+    [`$payload | & $env:T3_ACP_MCP_CALL delegate_task -`, /literal JSON object/],
+    [`cat payload.json | acp-mcp-call delegate_task -`, /literal JSON object/],
+    [`acp-mcp-call delegate_task "{\\"model\\":\\"$MODEL\\"}"`, /literal JSON object/],
+    [`acp-mcp-call delegate_task < payload.json`, /literal JSON object/],
+    [`bash -c 'acp-mcp-call delegate_task "{\\"model\\":\\"claude-4.6\\"}"'`, /literal JSON object|retired/],
+  ]) {
+    const res = invoke(box, bash(command));
+    assert.equal(res.status, 2, `${command}: ${res.stderr}`);
+    assert.match(res.stderr, pattern, command);
+  }
+});

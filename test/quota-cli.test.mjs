@@ -94,3 +94,28 @@ test('quota clear removes malformed bare keys for qualified models, cased/displa
   const afterProvider = json(cdFile);
   assert.ok(afterProvider['tier:claude-2:fable']);
 });
+
+test('quota clear --keep-pools removes only provider lock while preserving tier pool locks', (t) => {
+  const box = sandbox(t);
+  assert.equal(box.cli('init', '--yes').status, 0);
+  const opts = { now: NOW, log: () => {} };
+  quotaSet(box.target, 'claude', opts);
+  quotaSet(box.target, 'claude', { ...opts, pool: 'fable' });
+  quotaSet(box.target, 'codex', opts);
+
+  const cleared = quotaClear(box.target, 'provider:claude', { ...opts, keepPools: true });
+  assert.deepEqual(cleared, ['provider:claude']);
+  const after = readCooldowns(box.path('auto-build-cooldowns.json'));
+  assert.equal(after['provider:claude'], undefined);
+  assert.ok(after['tier:claude:fable']);
+  assert.ok(after['provider:codex']);
+
+  // CLI end-to-end: --keep-pools works on provider and rejects --all or model subjects.
+  quotaSet(box.target, 'claude', opts);
+  const ok = box.cli('quota', 'clear', 'provider:claude', '--keep-pools');
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /cleared: provider:claude/);
+  assert.ok(readCooldowns(box.path('auto-build-cooldowns.json'))['tier:claude:fable']);
+  assert.equal(box.cli('quota', 'clear', '--all', '--keep-pools').status, 2);
+  assert.equal(box.cli('quota', 'clear', 'claude-opus-5-5', '--keep-pools').status, 2);
+});

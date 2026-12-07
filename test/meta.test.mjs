@@ -33,7 +33,7 @@ test('package metadata is complete', () => {
   assert.ok(pkg.homepage);
   assert.ok(pkg.bugs?.url);
   assert.ok(pkg.keywords?.length);
-  assert.equal(pkg.version, '3.1.0');
+  assert.equal(pkg.version, '3.1.1');
   assert.equal(pkg.engines.node, '>=22.0.0');
   assert.match(pkg.description, /subscription.*quota.*availability/i);
   for (const keyword of ['subscription', 'quota', 'availability', 'cross-provider']) assert.ok(pkg.keywords.includes(keyword), keyword);

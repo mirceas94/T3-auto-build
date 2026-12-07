@@ -32,18 +32,21 @@ The guards apply only when the hooks are installed and wired into `settings.json
 | Secret files | `Edit`, `Write`, `MultiEdit` | A `file_path` for `.env` or `.env.*`, ending in `.pem`, `.key`, `.p12` or `.pfx`, or containing `id_rsa` or `id_ed25519`. An NTFS stream suffix (`:stream`, `::$DATA`) is ignored when matching |
 | Git | `Bash` | Text matching `git push` followed by `-f`, `--force` or `--mirror`, a `+ref` refspec, or `git reset --hard`, including after git global options such as `-C` or `-c` |
 | Recursive `rm` | `Bash` | A recursive `rm` aimed at an absolute, drive or home path, a command substitution, a brace list such as `{a,b}`, a bare variable, the current directory, `*`, a `..` or `.git` segment, or a dot-file glob. A command too costly to scan is also blocked |
-| Speed modes | `delegate_task` | A fast or priority mode, unless the config sets `allowFastModes` |
-| Provider conflicts | `delegate_task` | Two different known providers, or a model on a provider that does not host it |
-| Retired models | `delegate_task` | A retired model, whatever the config allows |
-| Delegate models | `delegate_task` | A banned or non-allowlisted model. The `model` option is validated |
-| Delegate target | `delegate_task` | A `target` that is not an object |
-| Plan and availability | `delegate_task` | A model the config lists as plan-restricted, or an unexpired `plan-restricted` or `unavailable` availability entry |
-| Cooldowns | `delegate_task` | A model, provider or model pool with an active cooldown |
+| Speed modes | `delegate_task`, `tool_call`, `Bash` (ACP) | A fast or priority mode, unless the config sets `allowFastModes` |
+| Provider conflicts | `delegate_task`, `tool_call`, `Bash` (ACP) | Two different known providers, or a model on a provider that does not host it |
+| Retired models | `delegate_task`, `tool_call`, `Bash` (ACP) | A retired model, whatever the config allows |
+| Delegate models | `delegate_task`, `tool_call`, `Bash` (ACP) | A banned or non-allowlisted model. The `model` option is validated |
+| Delegate target & wrapper | `delegate_task`, `tool_call`, `Bash` (ACP) | A `target` that is not an object, a `tool_call` wrapping `delegate_task` whose `arguments` is not an object, or an `acp-mcp-call` / `T3_ACP_MCP_CALL` shell call targeting `delegate_task` or `tool_call` whose payload is not a literal JSON object |
+| Plan and availability | `delegate_task`, `tool_call`, `Bash` (ACP) | A model the config lists as plan-restricted, or an unexpired `plan-restricted` or `unavailable` availability entry |
+| Cooldowns | `delegate_task`, `tool_call`, `Bash` (ACP) | A model, provider or model pool with an active cooldown |
 | Input shape | Any hooked tool | Parsed input that names a tool but whose `tool_input` is present and not an object |
 | Payload size | Any hooked tool | Hook stdin over 8 MiB |
 
 The model and provider fields (`model`; `provider`, `providerInstanceId`, `driverKind`) are read from the
-top level of the tool input and from `target`.
+top level of the tool input and from `target`. Deferred `tool_call` (`tool_call`, `mcp__.*__tool_call`)
+calls whose `name` targets `delegate_task` (including nested `tool_call` wrappers), and `Bash` calls
+invoking `acp-mcp-call` or `T3_ACP_MCP_CALL` for `delegate_task` or `tool_call`, are unwrapped and
+checked through the same pipeline.
 
 ### Speed-mode guard
 
@@ -134,8 +137,9 @@ A documented guard that fails on a plain, direct form of what it claims to block
 - Nothing is sent anywhere: the package's own code opens no network connections. `trace record` appends
   to a local ledger, `<config dir>/auto-build-ledger.jsonl`, holding only time, level, shape, effort,
   step, provider, model, outcome, failover source and duration. Text is cut to 120 characters, so do not
-  put secrets in it. It rotates to `.1` at `telemetry.maxBytes` (default 1 MiB), is disabled by
-  `telemetry.enabled: false`, and is kept by `uninstall`.
+  put secrets in it. It rotates to `.1` at `telemetry.maxBytes` (default 1 MiB), `stats` aggregates
+  across the rotated `.1` and current ledgers, `telemetry.enabled: false` disables recording, and the
+  ledger is kept by `uninstall`.
 - It runs official provider CLIs, which may use the network, for model probes (`sync-models`,
   `init --probe`, and `check-models` or `preflight` when the cache is stale or with `--refresh`; lock
   rechecks also probe), version checks (`check-models`, `preflight`, `doctor`). Quota reads (`quota check`,

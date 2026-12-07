@@ -192,12 +192,630 @@ function optionModels(ref) {
   return [];
 }
 
+const TOOL_CALL_RE = /(?:^|[_:])tool_call$/i;
+const ACP_NAME_CORE = 'a["\'\\\\`]*c["\'\\\\`]*p["\'\\\\`]*-["\'\\\\`]*m["\'\\\\`]*c["\'\\\\`]*p["\'\\\\`]*-["\'\\\\`]*c["\'\\\\`]*a["\'\\\\`]*l["\'\\\\`]*l';
+const ACP_CORE_POSIX = new RegExp(`(?:${ACP_NAME_CORE}|\\$\\{?T3_ACP_MCP_CALL\\}?)`, 'gi');
+const ACP_CORE_PS = new RegExp(`(?:${ACP_NAME_CORE}|\\$\\{?(?:env:)?T3_ACP_MCP_CALL\\}?|%T3_ACP_MCP_CALL%)`, 'gi');
+const SHELL_RUNNER_RE = /^\s*(?:(?:[a-z_]\w*=\S+|(?:command|exec|builtin|nohup|time|sudo|(?:[a-z]:)?(?:[^\s"'/\\]*[/\\])*env)(?:\s+(?:-[a-z0-9-]+|[a-z_]\w*=\S+))*)\s+)*["'\\`]*(?:[a-z]:)?(?:[^\s"'/\\]*[/\\])*["'\\`]*(?:(?:(?:ba|z|da|a|k)?sh|pwsh|powershell|cmd)(?:\.exe)?|eval|iex|invoke-expression)["']?(?=\s|$)/i;
+const STDIN_FILE_REDIR_RE = /^0*(?:<<-?|<)(?!<)/;
+const STDIN_ANY_REDIR_RE = /^0*(?:<<<|<<-?|<)/;
+const STDIN_HERESTR_RE = /^0*<<<$/;
+const STRICT_POSIX_DOUBLE_JSON = /^"(?:\\.|[^"\\$'`])*"$/;
+// Dialect-pure tokenizers: POSIX leads words with `\.` (dropping `\;` from separators); PS leads with `` `. `` and handles `""` inside `"..."`.
+const ACP_SHELL_TOKENS_POSIX = /(\d*(?:&>>?|>>?&?|<<<|<<-?|<+))|([\n;&|()`{}])|((?:\\[^\r\n]|"(?:\\.|[^"\\])*"|'[^']*'|\$\((?:[^()]|\([^()]*\))*\)|\$\(|[^\s;&|<>()`{}"'\\]|["'])+)/g;
+const ACP_SHELL_TOKENS_PS = /(\d*(?:&>>?|>>?&?|<<<|<<-?|<+))|([\n;&|(){}])|((?:`[^\r\n]|"(?:`.|""|[^"`])*"|'[^']*'|\$\((?:[^()]|\([^()]*\))*\)|\$\(|[^\s;&|<>(){}"'`]|["'])+)/g;
+
+function unquotePlain(word) {
+  if (word.length >= 2 && ((word[0] === "'" && word.at(-1) === "'") || (word[0] === '"' && word.at(-1) === '"'))) {
+    return word.slice(1, -1);
+  }
+  return word.replace(/["']/g, '');
+}
+
+/** True when single and double quotes inside `slice` are balanced (respecting dialect escapes). */
+function hasBalancedQuotes(slice, ps) {
+  let quote = null;
+  for (let i = 0; i < slice.length; i += 1) {
+    const ch = slice[i];
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+    } else if (quote === '"') {
+      if (!ps && ch === '\\' && i + 1 < slice.length) i += 1;
+      else if (ps && ch === '`' && i + 1 < slice.length) i += 1;
+      else if (ch === '"') quote = null;
+    } else if (!ps && ch === '\\' && i + 1 < slice.length) {
+      i += 1;
+    } else if (ps && ch === '`' && i + 1 < slice.length) {
+      i += 1;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+    }
+  }
+  return quote === null;
+}
+
+/**
+ * Expands a core `acp-mcp-call` / `T3_ACP_MCP_CALL` match to its surrounding single-word path/quotes/parens,
+ * without swallowing an unclosed outer quote (so `rg "acp-mcp-call delegate_task"` stays inside quotes).
+ * Returns `{ start, end }` or null if the match is embedded inside a longer identifier or has no trailing delimiter.
+ */
+function expandCallBounds(text, matchStart, matchEnd, ps) {
+  let end = matchEnd;
+  // Step over trailing quotes/escapes belonging to the call token (including `\"` inside `bash -c "..."`).
+  while (end < text.length) {
+    if (text[end] === '\\' && (text[end + 1] === '"' || text[end + 1] === "'")) { end += 2; continue; }
+    if (text[end] === '"' || text[end] === "'" || text[end] === '\\' || text[end] === '`') { end += 1; continue; }
+    break;
+  }
+  if (end < text.length && !/[\s<>)]/.test(text[end])) return null;
+  // Check if the contiguous non-whitespace token to the left has balanced quotes (e.g. `"/usr/bin/acp-mcp-call"` or `'acp-mcp'-call`).
+  let tokStart = matchStart;
+  while (tokStart > 0 && !/[\s;&|<>(){}]/.test(text[tokStart - 1])) tokStart -= 1;
+  // Do not treat an arbitrary word ending in `acp-mcp-call` (without path separator or quote/escape) as a match.
+  if (tokStart < matchStart && !/[\/\\"'`]$/.test(text.slice(tokStart, matchStart)) && !/^[a-z]:/i.test(text.slice(tokStart, matchStart))) {
+    // Allow `\` before a letter (e.g. `\acp-mcp-call`) or quotes/path prefixes; reject `fooacp-mcp-call`.
+    if (/[\w.-]$/.test(text.slice(tokStart, matchStart))) return null;
+  }
+  let start = hasBalancedQuotes(text.slice(tokStart, end), ps) ? tokStart : matchStart;
+  // Peel balanced parenthesized call wrappers like `('acp-mcp-call')` or `( ("$env:T3_ACP_MCP_CALL") )`.
+  while (true) {
+    let l = start - 1;
+    while (l >= 0 && /\s/.test(text[l])) l -= 1;
+    let r = end;
+    while (r < text.length && /\s/.test(text[r])) r += 1;
+    if (l >= 0 && text[l] === '(' && r < text.length && text[r] === ')') {
+      start = l;
+      end = r + 1;
+    } else {
+      break;
+    }
+  }
+  if (end >= text.length || !/[\s<>]/.test(text[end])) return null;
+  return { start, end };
+}
+
+/**
+ * Unquotes a shell word that is strictly a literal JSON object for the given dialect (`ps`: PowerShell vs POSIX).
+ * Returns the parsed plain object, or null if non-literal or not a JSON object.
+ */
+function parseShellJsonObject(word, ps) {
+  if (typeof word !== 'string' || !word.length) return null;
+  const parse = (text) => {
+    try {
+      const value = JSON.parse(text);
+      return isObject(value) ? value : null;
+    } catch {
+      return null;
+    }
+  };
+  if (ps) {
+    // PowerShell: strictly one standalone `'...'` (with `''` -> `'`) or `"..."` (with `` `" `` / `""` -> `"`, literal `\`, no `$`).
+    if (word.length < 2) return null;
+    if (word[0] === "'" && word.at(-1) === "'") {
+      const inner = word.slice(1, -1);
+      return /^(?:[^']|'')*$/.test(inner) ? parse(inner.replace(/''/g, "'")) : null;
+    }
+    if (word[0] === '"' && word.at(-1) === '"') {
+      let out = '';
+      for (let i = 1; i < word.length - 1;) {
+        const c = word[i];
+        if (c === '$') return null;
+        if (c === '`') {
+          if (i + 1 < word.length - 1 && (word[i + 1] === '"' || word[i + 1] === '`')) {
+            out += word[i + 1];
+            i += 2;
+          } else {
+            return null;
+          }
+        } else if (c === '"') {
+          if (i + 1 < word.length - 1 && word[i + 1] === '"') {
+            out += '"';
+            i += 2;
+          } else {
+            return null;
+          }
+        } else {
+          out += c;
+          i += 1;
+        }
+      }
+      return parse(out);
+    }
+    return null;
+  }
+  // POSIX: single/double-quoted segments (plus `\'`), forbidding any `$` or `` ` `` inside `"..."`.
+  let i = 0;
+  let out = '';
+  let sawQuote = false;
+  while (i < word.length) {
+    const ch = word[i];
+    if (ch === "'") {
+      sawQuote = true;
+      const end = word.indexOf("'", i + 1);
+      if (end < 0) return null;
+      out += word.slice(i + 1, end);
+      i = end + 1;
+    } else if (ch === '"') {
+      sawQuote = true;
+      i += 1;
+      let closed = false;
+      while (i < word.length) {
+        const c = word[i];
+        if (c === '"') { closed = true; i += 1; break; }
+        if (c === '$' || c === '`') return null;
+        if (c === '\\' && i + 1 < word.length) {
+          const next = word[i + 1];
+          if (next === '$' || next === '`') return null;
+          if (next === '"' || next === '\\') out += next;
+          else out += `\\${next}`;
+          i += 2;
+        } else {
+          out += c;
+          i += 1;
+        }
+      }
+      if (!closed) return null;
+    } else if (ch === '\\' && i + 1 < word.length && word[i + 1] === "'") {
+      out += "'";
+      i += 2;
+    } else {
+      return null;
+    }
+  }
+  return sawQuote ? parse(out) : null;
+}
+
+/** Unfolds line continuations for one shell dialect without merging lines across `#` or `<# ... #>` comments. */
+function unfoldContinuations(command, ps) {
+  let out = '';
+  let quote = null;
+  // Tracks both `$(...)` substitutions (`{ kind: 'subst', quote }`) and inner `(...)` (`{ kind: 'paren' }`).
+  const parenStack = [];
+  for (let i = 0; i < command.length; i += 1) {
+    const ch = command[i];
+    if (quote === "'") {
+      out += ch;
+      if (ch === "'") quote = null;
+    } else if (quote === '"') {
+      if (!ps && ch === '\\' && i + 1 < command.length) {
+        const m = command.slice(i).match(/^\\\r?\n/);
+        if (m) { i += m[0].length - 1; continue; }
+        out += ch + command[i + 1];
+        i += 1;
+      } else if (ps && ch === '`' && i + 1 < command.length) {
+        out += ch + command[i + 1];
+        i += 1;
+      } else if (ch === '$' && command[i + 1] === '(') {
+        parenStack.push({ kind: 'subst', quote });
+        quote = null;
+        out += '$(';
+        i += 1;
+      } else {
+        out += ch;
+        if (ch === '"') quote = null;
+      }
+    } else if (ps && ch === '<' && command[i + 1] === '#') {
+      const end = command.indexOf('#>', i + 2);
+      if (end < 0) { out += command.slice(i); break; }
+      out += command.slice(i, end + 2);
+      i = end + 1;
+    } else if (ch === '#' && (out.length === 0 || /[\s;&|(){}]/.test(out.at(-1)))) {
+      const nl = command.indexOf('\n', i + 1);
+      if (nl < 0) { out += command.slice(i); break; }
+      out += command.slice(i, nl + 1);
+      i = nl;
+    } else if (!ps && ch === '\\') {
+      const m = command.slice(i).match(/^\\\r?\n/);
+      if (m) { i += m[0].length - 1; continue; }
+      out += ch;
+      if (i + 1 < command.length) { out += command[i + 1]; i += 1; }
+    } else if (ps && ch === '`') {
+      const m = command.slice(i).match(/^`\r?\n/);
+      if (m) { out += ' '; i += m[0].length - 1; continue; }
+      out += ch;
+      if (i + 1 < command.length) { out += command[i + 1]; i += 1; }
+    } else if (ch === '$' && command[i + 1] === '(') {
+      parenStack.push({ kind: 'subst', quote: null });
+      out += '$(';
+      i += 1;
+    } else if (ch === '(') {
+      parenStack.push({ kind: 'paren' });
+      out += ch;
+    } else if (ch === ')' && parenStack.length) {
+      const top = parenStack.pop();
+      if (top.kind === 'subst') quote = top.quote;
+      out += ch;
+    } else {
+      if (ch === "'" || ch === '"') quote = ch;
+      out += ch;
+    }
+  }
+  return out;
+}
+
+/**
+ * Scans `text` up to `end` tracking quotes, nested `$(...)`, comments, command boundaries, pipes, and open groups.
+ * When `ps` is true, backtick escapes inside `"..."` and `<# ... #>` block comments are recognized.
+ */
+function scanShellPrefix(text, end, ps) {
+  let quote = null;
+  let quoteStart = -1;
+  let cmdStart = 0;
+  let pipeAt = -1;
+  let prevStageStart = 0;
+  let groups = [];
+  const substStack = [];
+  for (let i = 0; i < end; i += 1) {
+    const ch = text[i];
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+    } else if (quote === '"') {
+      if (!ps && ch === '\\' && i + 1 < end) i += 1;
+      else if (ps && ch === '`' && i + 1 < end) i += 1;
+      else if (ch === '$' && text[i + 1] === '(') {
+        substStack.push({ quote, quoteStart, cmdStart, pipeAt, prevStageStart, groups });
+        quote = null;
+        quoteStart = -1;
+        cmdStart = i + 2;
+        pipeAt = -1;
+        prevStageStart = i + 2;
+        groups = [];
+        i += 1;
+      } else if (ch === '"') quote = null;
+    } else if (ps && ch === '<' && text[i + 1] === '#') {
+      const close = text.indexOf('#>', i + 2);
+      if (close < 0 || close + 1 >= end) break;
+      i = close + 1;
+    } else if (ch === '#' && (i === 0 || /[\s;&|(){}]/.test(text[i - 1]))) {
+      const nl = text.indexOf('\n', i + 1);
+      if (nl < 0 || nl >= end) break;
+      i = nl;
+      cmdStart = i + 1;
+      pipeAt = -1;
+      prevStageStart = i + 1;
+    } else if (!ps && ch === '\\' && i + 1 < end) {
+      i += 1;
+    } else if (ps && ch === '`' && i + 1 < end) {
+      i += 1;
+    } else if (ch === '$' && text[i + 1] === '(') {
+      substStack.push({ quote: null, quoteStart: -1, cmdStart, pipeAt, prevStageStart, groups });
+      cmdStart = i + 2;
+      pipeAt = -1;
+      prevStageStart = i + 2;
+      groups = [];
+      i += 1;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+      quoteStart = i;
+    } else if (ch === '(' || ch === '{') {
+      groups.push({ close: ch === '(' ? ')' : '}', cmdStart, pipeAt, prevStageStart });
+      cmdStart = i + 1;
+    } else if (ch === ')' || ch === '}') {
+      if (groups.at(-1)?.close === ch) {
+        const frame = groups.pop();
+        cmdStart = frame.cmdStart;
+        pipeAt = frame.pipeAt;
+        prevStageStart = frame.prevStageStart;
+      } else if (ch === ')' && substStack.length) {
+        ({ quote, quoteStart, cmdStart, pipeAt, prevStageStart, groups } = substStack.pop());
+      }
+    } else if (ch === ';' || ch === '\n') {
+      cmdStart = i + 1;
+      pipeAt = -1;
+      prevStageStart = i + 1;
+    } else if (ch === '&') {
+      if (text[i + 1] === '&') {
+        cmdStart = i + 2;
+        pipeAt = -1;
+        prevStageStart = i + 2;
+        i += 1;
+      } else {
+        if (!ps || text.slice(cmdStart, i).trim() !== '') {
+          pipeAt = -1;
+          prevStageStart = i + 1;
+        }
+        cmdStart = i + 1;
+      }
+    } else if (ch === '|') {
+      if (text[i + 1] === '|') {
+        cmdStart = i + 2;
+        pipeAt = -1;
+        prevStageStart = i + 2;
+        i += 1;
+      } else {
+        prevStageStart = cmdStart;
+        pipeAt = i;
+        cmdStart = i + 1;
+      }
+    }
+  }
+  return { quote, quoteStart, cmdStart, pipeAt, prevStageStart, groups: groups.map((g) => g.close) };
+}
+
+/** True when any unquoted stdin redirect (file, heredoc, or here-string) appears in `segment`. */
+function segmentHasStdinRedirect(segment, ps) {
+  const tokens = ps ? ACP_SHELL_TOKENS_PS : ACP_SHELL_TOKENS_POSIX;
+  for (const [, redirect] of segment.matchAll(tokens)) {
+    if (redirect && STDIN_ANY_REDIR_RE.test(redirect)) return true;
+  }
+  return false;
+}
+
+/** True when trailing redirections immediately attached to a closing `)`/`}` contain a stdin redirect (skipping balanced `$(...)`). */
+function trailingGroupHasStdinRedirect(text, startIdx, ps) {
+  let quote = null;
+  const substStack = [];
+  let parenDepth = 0;
+  for (let i = startIdx; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+    } else if (quote === '"') {
+      if (!ps && ch === '\\' && i + 1 < text.length) i += 1;
+      else if (ps && ch === '`' && i + 1 < text.length) i += 1;
+      else if (ch === '$' && text[i + 1] === '(') {
+        substStack.push({ quote, parenDepth });
+        quote = null;
+        parenDepth = 0;
+        i += 1;
+      } else if (ch === '"') quote = null;
+    } else if (ps && ch === '<' && text[i + 1] === '#') {
+      const close = text.indexOf('#>', i + 2);
+      if (close < 0) break;
+      i = close + 1;
+    } else if (ch === '#' && (i === startIdx || /[\s;&|(){}]/.test(text[i - 1]))) {
+      break;
+    } else if (!ps && ch === '\\' && i + 1 < text.length) {
+      i += 1;
+    } else if (ps && ch === '`' && i + 1 < text.length) {
+      i += 1;
+    } else if (ch === '$' && text[i + 1] === '(') {
+      substStack.push({ quote: null, parenDepth });
+      parenDepth = 0;
+      i += 1;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+    } else if (ch === '(') {
+      parenDepth += 1;
+    } else if (ch === ')') {
+      if (parenDepth > 0) parenDepth -= 1;
+      else if (substStack.length) ({ quote, parenDepth } = substStack.pop());
+      else break;
+    } else if (substStack.length || parenDepth > 0) {
+      continue;
+    } else if (ch === '>' && (text[i + 1] === '&' || text[i + 1] === '|')) {
+      i += 1;
+    } else if (ch === '&' && text[i + 1] === '>') {
+      i += 1;
+    } else if (ch === ';' || ch === '\n' || ch === '&' || ch === '|' || ch === '}') {
+      break;
+    } else if (ch === '<' || (ch === '0' && /^0*</.test(text.slice(i)))) {
+      const m = text.slice(i).match(/^(\d*(?:<<<|<<-?|<))/);
+      if (m && STDIN_ANY_REDIR_RE.test(m[1])) return true;
+    }
+  }
+  return false;
+}
+
+/** True when any enclosing `(...)` or `{...}` group around `fromIndex` has a trailing stdin redirect. */
+function enclosingGroupRedirectsStdin(text, fromIndex, openGroups, ps) {
+  if (!openGroups.length) return false;
+  let stack = [...openGroups];
+  const substStack = [];
+  let quote = null;
+  for (let i = fromIndex; i < text.length && (stack.length || substStack.length); i += 1) {
+    const ch = text[i];
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+    } else if (quote === '"') {
+      if (!ps && ch === '\\' && i + 1 < text.length) i += 1;
+      else if (ps && ch === '`' && i + 1 < text.length) i += 1;
+      else if (ch === '$' && text[i + 1] === '(') {
+        substStack.push({ quote, stack });
+        quote = null;
+        stack = [];
+        i += 1;
+      } else if (ch === '"') quote = null;
+    } else if (ps && ch === '<' && text[i + 1] === '#') {
+      const close = text.indexOf('#>', i + 2);
+      if (close < 0) break;
+      i = close + 1;
+    } else if (ch === '#' && (i === 0 || /[\s;&|(){}]/.test(text[i - 1]))) {
+      const nl = text.indexOf('\n', i + 1);
+      if (nl < 0) break;
+      i = nl;
+    } else if (!ps && ch === '\\' && i + 1 < text.length) {
+      i += 1;
+    } else if (ps && ch === '`' && i + 1 < text.length) {
+      i += 1;
+    } else if (ch === '$' && text[i + 1] === '(') {
+      substStack.push({ quote: null, stack });
+      stack = [];
+      i += 1;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+    } else if (ch === '(' || ch === '{') {
+      stack.push(ch === '(' ? ')' : '}');
+    } else if (ch === ')' || ch === '}') {
+      if (stack.at(-1) === ch) {
+        stack.pop();
+        if (!substStack.length && trailingGroupHasStdinRedirect(text, i + 1, ps)) return true;
+      } else if (ch === ')' && substStack.length) {
+        ({ quote, stack } = substStack.pop());
+      }
+    }
+  }
+  return false;
+}
+
+/** Extracts the literal JSON argument from the pipeline producer stage feeding `prefix`, or null. */
+function extractPipedLiteral(text, prefix, ps) {
+  if (prefix.pipeAt < 0) return null;
+  const producer = text.slice(prefix.prevStageStart, prefix.pipeAt).trim();
+  const tokens = ps ? ACP_SHELL_TOKENS_PS : ACP_SHELL_TOKENS_POSIX;
+  const words = [];
+  for (const [, redirect, separator, word] of producer.matchAll(tokens)) {
+    if (redirect || separator) return null;
+    if (word) words.push(word);
+  }
+  if (!words.length) return null;
+  if (words.length === 1) return words[0];
+  const cmd = unquotePlain(words[0]).toLowerCase();
+  if (cmd === 'echo' || cmd === 'write-output') {
+    const rest = words.slice(1).filter((w) => !/^-(?:n|e|E|-)$/.test(w));
+    return rest.length === 1 ? rest[0] : null;
+  }
+  if (cmd === 'printf') {
+    const rest = words.slice(1);
+    if (rest.length === 1) return rest[0];
+    if (rest.length === 2 && /^%s(?:\\n)?$/.test(unquotePlain(rest[0]))) return rest[1];
+  }
+  return null;
+}
+
+function delegateBlock(tool, input) {
+  const targetInput = prop(input, 'target');
+  if (targetInput !== undefined && !isObject(targetInput)) {
+    return `Blocked by safety hook: target of '${tool}' is not an object.`;
+  }
+  // Legacy top-level fields and T3's nested `target` are both checked, so neither can mask the other.
+  // A call without a model is allowed (as the PowerShell script does); only provider cooldowns apply to it.
+  const refs = [input, targetInput];
+  const field = (name) => refs.map((ref) => str(prop(ref, name))).filter(Boolean);
+  const models = [...new Set([...field('model'), ...refs.flatMap(optionModels)])];
+  const providers = ['provider', 'providerInstanceId', 'driverKind'].flatMap(field);
+  const configDir = configDirOf(import.meta.url);
+  const config = loadConfig(configDir);
+  if (!config.allowFastModes && fastModeRequested(input)) {
+    return 'Blocked by fast-mode hook: fast/priority service modes are disabled (config "allowFastModes").';
+  }
+  if (!models.length && !providers.length) return null;
+  if (models.length) {
+    const groups = effectiveAllowlist(config);
+    const allowed = groups.flatMap(([, names]) => names);
+    const known = new Set(allowed.flatMap((name) => [...modelKeys(name)]));
+    const knownByProvider = new Map();
+    for (const [group, names] of groups) {
+      const provider = canonicalProvider(group);
+      if (!provider) continue;
+      const set = knownByProvider.get(provider) ?? new Set();
+      for (const name of names) for (const key of modelKeys(name)) set.add(key);
+      knownByProvider.set(provider, set);
+    }
+    const allCanonical = groups.length > 0 && groups.every(([group]) => canonicalProvider(group) !== null);
+    const { data: availability } = readAvailability(path.join(configDir, AVAILABILITY_FILE));
+    for (const model of models) {
+      const reason = modelBlock(model, { providers, config, availability, allowed, known, knownByProvider, allCanonical });
+      if (reason) return reason;
+    }
+  }
+  return cooldownBlock(configDir, models, providers, config);
+}
+
+function toolCallBlock(tool, input, depth = 0) {
+  if (depth > 4) return `Blocked by safety hook: nested '${tool}' depth exceeded.`;
+  const innerName = str(prop(input, 'name'));
+  const isDelegate = /delegate_task/i.test(innerName);
+  const isNested = TOOL_CALL_RE.test(innerName);
+  if (!isDelegate && !isNested) return null;
+  const rawArgs = prop(input, 'arguments');
+  if (rawArgs !== undefined && !isObject(rawArgs)) {
+    return `Blocked by safety hook: arguments of '${tool}' for '${innerName}' is not an object.`;
+  }
+  return isDelegate ? delegateBlock(innerName, rawArgs ?? {}) : toolCallBlock(innerName, rawArgs ?? {}, depth + 1);
+}
+
+/** Guards `acp-mcp-call` and `T3_ACP_MCP_CALL` invocations under one shell dialect (POSIX or PowerShell). */
+function acpDialectBlock(command, ps, posixCleanInline = new Set()) {
+  const text = unfoldContinuations(command, ps);
+  const callRe = ps ? ACP_CORE_PS : ACP_CORE_POSIX;
+  const calls = [...text.matchAll(callRe)];
+  if (!calls.length) return null;
+  if (calls.length * text.length > SCAN_LIMIT) {
+    return 'Blocked by safety hook: command is too complex to verify acp-mcp-call safely.';
+  }
+  const tokens = ps ? ACP_SHELL_TOKENS_PS : ACP_SHELL_TOKENS_POSIX;
+  const noDesync = text === command && !/[$`<#]/.test(command);
+  for (const hit of calls) {
+    const bounds = expandCallBounds(text, hit.index, hit.index + hit[0].length, ps);
+    if (!bounds) continue;
+    const prefix = scanShellPrefix(text, bounds.start, ps);
+    if (prefix.quote !== null) {
+      const insideDoubleSubst = prefix.quote === '"' && /\$\(|`/.test(text.slice(prefix.quoteStart + 1, bounds.start));
+      const ownerPrefix = scanShellPrefix(text, prefix.quoteStart, ps);
+      const owner = text.slice(ownerPrefix.cmdStart, prefix.quoteStart);
+      if (!insideDoubleSubst && !SHELL_RUNNER_RE.test(owner)) continue;
+    }
+    const rest = text.slice(bounds.end);
+    const args = [];
+    let redirected = null;
+    let hereString = null;
+    let hasStdinFileRedirect = segmentHasStdinRedirect(text.slice(prefix.cmdStart, bounds.start), ps)
+      || enclosingGroupRedirectsStdin(text, bounds.end, prefix.groups, ps);
+    let hasDynamicArg = false;
+    let sawOtherRedirect = false;
+    for (const [, redirect, separator, word] of rest.matchAll(tokens)) {
+      if (separator) {
+        if (separator === '(' || separator === '`') hasDynamicArg = true;
+        break;
+      }
+      if (word?.startsWith('#')) break;
+      if (word) {
+        if (redirected && STDIN_HERESTR_RE.test(redirected)) hereString = word;
+        else if (!redirected) args.push(word);
+        redirected = null;
+      } else if (redirect) {
+        redirected = redirect;
+        if (STDIN_FILE_REDIR_RE.test(redirect)) {
+          hasStdinFileRedirect = true;
+          hereString = null;
+        } else if (!STDIN_HERESTR_RE.test(redirect)) {
+          sawOtherRedirect = true;
+        }
+      }
+    }
+    if (!args.length) continue;
+    const toolArg = args[0].replace(/["'\\`]/g, '');
+    const isDelegate = /delegate_task$/i.test(toolArg);
+    const isWrapper = TOOL_CALL_RE.test(toolArg);
+    if (!isDelegate && !isWrapper) continue;
+    let rawPayload = null;
+    if (!hasDynamicArg) {
+      const second = args[1];
+      if (second !== undefined && unquotePlain(second) !== '-') {
+        rawPayload = second;
+      } else if (!hasStdinFileRedirect && prefix.quote === null) {
+        rawPayload = hereString ?? extractPipedLiteral(text, prefix, ps);
+      }
+    }
+    const parsed = rawPayload ? parseShellJsonObject(rawPayload, ps) : null;
+    if (!parsed) {
+      // Valid POSIX `"{\"model\":...}"` inline JSON on `acp-mcp-call` with identical offsets & no `$`/`<`/`#`/`` ` `` already passed POSIX checks.
+      if (ps && noDesync && prefix.quote === null && posixCleanInline.has(bounds.start)) continue;
+      return `Blocked by safety hook: acp-mcp-call '${toolArg}' payload must be a literal JSON object.`;
+    }
+    const reason = isDelegate ? delegateBlock(toolArg, parsed) : toolCallBlock(toolArg, parsed);
+    if (reason) return reason;
+    if (!ps && noDesync && prefix.quote === null && args.length === 2
+      && STRICT_POSIX_DOUBLE_JSON.test(args[1]) && !hasDynamicArg && !hasStdinFileRedirect && !sawOtherRedirect) {
+      posixCleanInline.add(bounds.start);
+    }
+  }
+  return null;
+}
+
+/** Guards `acp-mcp-call` and `T3_ACP_MCP_CALL` shell invocations under both POSIX and PowerShell parsing rules. */
+function acpBashBlock(command) {
+  const posixCleanInline = new Set();
+  return acpDialectBlock(command, false, posixCleanInline) ?? acpDialectBlock(command, true, posixCleanInline);
+}
+
 function blockReason(payload) {
   const problem = payloadProblem(payload);
   if (problem) return `Blocked by safety hook: ${problem}.`;
   const tool = str(prop(payload, 'tool_name'));
   // Fast path: no other tool is guarded, so none of them reads a file.
-  if (!/^(edit|write|multiedit|bash)$|delegate_task/i.test(tool)) return null;
+  if (!/^(edit|write|multiedit|bash)$|delegate_task|(?:^|[_:])tool_call$/i.test(tool)) return null;
   const input = prop(payload, 'tool_input');
 
   if (['edit', 'write', 'multiedit'].includes(tool.toLowerCase())) {
@@ -214,46 +832,12 @@ function blockReason(payload) {
     if (isDestructiveGit(command) || removesProtected(command)) {
       return `Blocked by safety hook: destructive command '${command}' is prohibited.`;
     }
+    const acpReason = acpBashBlock(command);
+    if (acpReason) return acpReason;
   }
 
-  if (/delegate_task/i.test(tool)) {
-    const targetInput = prop(input, 'target');
-    if (targetInput !== undefined && !isObject(targetInput)) {
-      return `Blocked by safety hook: target of '${tool}' is not an object.`;
-    }
-    // Legacy top-level fields and T3's nested `target` are both checked, so neither can mask the other.
-    // A call without a model is allowed (as the PowerShell script does); only provider cooldowns apply to it.
-    const refs = [input, targetInput];
-    const field = (name) => refs.map((ref) => str(prop(ref, name))).filter(Boolean);
-    const models = [...new Set([...field('model'), ...refs.flatMap(optionModels)])];
-    const providers = ['provider', 'providerInstanceId', 'driverKind'].flatMap(field);
-    const configDir = configDirOf(import.meta.url);
-    const config = loadConfig(configDir);
-    if (!config.allowFastModes && fastModeRequested(input)) {
-      return 'Blocked by fast-mode hook: fast/priority service modes are disabled (config "allowFastModes").';
-    }
-    if (!models.length && !providers.length) return null;
-    if (models.length) {
-      const groups = effectiveAllowlist(config);
-      const allowed = groups.flatMap(([, names]) => names);
-      const known = new Set(allowed.flatMap((name) => [...modelKeys(name)]));
-      const knownByProvider = new Map();
-      for (const [group, names] of groups) {
-        const provider = canonicalProvider(group);
-        if (!provider) continue;
-        const set = knownByProvider.get(provider) ?? new Set();
-        for (const name of names) for (const key of modelKeys(name)) set.add(key);
-        knownByProvider.set(provider, set);
-      }
-      const allCanonical = groups.length > 0 && groups.every(([group]) => canonicalProvider(group) !== null);
-      const { data: availability } = readAvailability(path.join(configDir, AVAILABILITY_FILE));
-      for (const model of models) {
-        const reason = modelBlock(model, { providers, config, availability, allowed, known, knownByProvider, allCanonical });
-        if (reason) return reason;
-      }
-    }
-    return cooldownBlock(configDir, models, providers, config);
-  }
+  if (/delegate_task/i.test(tool)) return delegateBlock(tool, input);
+  if (TOOL_CALL_RE.test(tool)) return toolCallBlock(tool, input);
   return null;
 }
 

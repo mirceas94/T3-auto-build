@@ -4,6 +4,50 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Planned for **3.2.0**:
+
+### Added
+
+- **Read-only project audit (`--audit` & `t3-auto-build audit-scope`):** project-aware, read-only audit mode (`--audit[=<lens,...>] [path]`) using `correctness`, `security`, `tests`, plus detected `ui`, `cli`, `api`, and `performance` lenses across provider-diverse auditors, writing `.claude/auto-build-audit.md` and enforced read-only via `check-diff`. Includes `t3-auto-build ref audit` and follow-up support (`$auto-build fix audit findings <ids>`).
+- **Atomic Step 7 CLI (`t3-auto-build finish`):** single command to record step + run ledger traces (honoring `telemetry.enabled`), append up to 2 symlink-safe `.claude/auto-build-lessons.md` bullets (trimmed to the newest 20 and kept git-excluded), and clean up state/plan files on `--status DONE`.
+- **Deterministic plan & diff guards (`check-plan`, `check-diff`):** `t3-auto-build check-plan` validates `.claude/auto-build-plan.md` line caps, required headings, and parallel wave file disjointness; `t3-auto-build check-diff` checks `git status` against baseline and `--owned` paths for Step 3.5 Diff Guard.
+- **Full `catalog.overrides.json` `models` support:** applies validated `overrides.models` entries (with optional `bands` and `effort` maps) end-to-end across `loadConfig()`, `lib/plans.mjs` ladders, `auto-build-runtime.json`, and `SKILL.md` rendering; `doctor` warns when `catalog.overrides.json` drifts from rendered outputs (`doctor --fix` re-syncs).
+- **Saved runs & lessons CLI (`runs`, `lessons`):** `t3-auto-build runs [list|show <id>|clean]` and `t3-auto-build lessons [list|clear]` for symlink-safe inspection and cleanup.
+- **Additional `PostToolUse` formatters (`hooks/post-tool-use.mjs`):** adds `.rs` (`rustfmt`) and `.sh` (`shfmt -w`), resolved strictly from global `PATH`.
+
+### Changed
+
+- **Renamed diff review flag (`--review`):** `--review` replaces `--audit-only` as the primary flag for reviewing and fixing the uncommitted diff (freeing `--audit` for the read-only whole-project audit).
+
+### Deprecated
+
+- **`--audit-only` & `finish --status AUDIT_ONLY`:** kept as deprecated aliases that normalize to `--review` / `REVIEW` with a `preflight` warning through 3.x (planned for removal in 4.0.0).
+
+### Security
+
+- **Untrusted repository boundary:** `audit-scope` reads manifests as text only without executing repo scripts or following symlinks out of `cwd`, and `PostToolUse` never runs project-local `node_modules/.bin` binaries.
+
+## [3.1.1] - 2026-12-07
+
+### Added
+
+- **One-step canary clear (`--keep-pools`):** `t3-auto-build quota clear <provider> --keep-pools` clears only `provider:<p>` while preserving `tier:<p>:*` pool locks (`--all` and model subjects reject `--keep-pools` with exit code `2`).
+
+### Changed
+
+- **Canary recheck flow (`lib/ref.mjs`):** `recheck-via-t3 canary` instructions now use `quota clear provider:<provider> --keep-pools` instead of clearing and manually restoring each pool lock.
+- **Quota RPC client version (`lib/quota/usage.mjs`):** Codex `account/rateLimits/read` `clientInfo.version` now uses `PACKAGE_VERSION` instead of a hardcoded `'3.0.0'`.
+
+### Fixed
+
+- **Telemetry toggle, locked rotation & rotated `stats` (`lib/telemetry.mjs`):** `recordTrace` checks `telemetry.enabled !== false` directly (still validating entries first), serializes size checks, `.1` rotation, and appends under `withFileLock` with locked symlink and `stillHeld()` re-checks, and `summarizeStats` includes regular rotated `.1` ledger entries within `--days`.
+
+### Security
+
+- **Deferred `tool_call` & ACP `Bash` guards (`hooks/pre-tool-use.mjs`, `lib/settings.mjs`):** `PreToolUse` now matches `tool_call` / `mcp__.*__tool_call`, recursively unwrapping `tool_call` payloads targeting `delegate_task` and validating `arguments` as an object. The `Bash` guard also inspects `acp-mcp-call` and `T3_ACP_MCP_CALL` invocations targeting `delegate_task` or `tool_call` across POSIX and PowerShell quoting, continuations, redirects, and here-strings, requiring literal JSON object payloads without `$` substitution.
+
 ## [3.1.0] - 2026-12-02
 
 ### Changed
@@ -301,6 +345,8 @@ See [Migrating from v1](README.md#migrating-from-v1).
 - Hardened the recursive `rm` guard, cooldown handling, the pre-compact state boundary and
   `sync-models --force`.
 
+[unreleased]: https://github.com/mirceas94/T3-auto-build/compare/v3.1.1...HEAD
+[3.1.1]: https://github.com/mirceas94/T3-auto-build/compare/v3.1.0...v3.1.1
 [3.1.0]: https://github.com/mirceas94/T3-auto-build/compare/v3.0.2...v3.1.0
 [3.0.2]: https://github.com/mirceas94/T3-auto-build/compare/v3.0.1...v3.0.2
 [3.0.1]: https://github.com/mirceas94/T3-auto-build/compare/v3.0.0...v3.0.1

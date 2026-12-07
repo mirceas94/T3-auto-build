@@ -144,7 +144,8 @@ test('telemetry sanitizes hostile text, rotates, and skips corrupt JSONL lines',
   recordTrace(box.target, { step: 'third' }, { maxBytes: 250 });
   assert.ok(fs.existsSync(`${box.path(LEDGER_FILE)}.1`));
   fs.appendFileSync(box.path(LEDGER_FILE), '\n{broken\n[1]\n');
-  assert.equal(summarizeStats(box.target).totalSteps, 2);
+  // Includes the rotated ".1" entry alongside the two entries in the current ledger.
+  assert.equal(summarizeStats(box.target).totalSteps, 3);
 
 });
 

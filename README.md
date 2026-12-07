@@ -37,22 +37,22 @@ Type `$auto-build <task>` in T3 Code to plan, build, test, and review a coding t
 1. **Install the CLI and run setup.** Installing globally puts `t3-auto-build` on your `PATH`, which lets the `$auto-build` skill run preflight, quota, and reference commands automatically (without it on `PATH`, the skill falls back to reading cooldown and availability files directly):
 
    ```sh
-   npm install -g t3-auto-build@3.1.0
+   npm install -g t3-auto-build@3.1.1
    t3-auto-build init
    ```
 
    Prefer not to install globally? Run it directly with `npx`:
 
    ```sh
-   npx t3-auto-build@3.1.0 init
+   npx t3-auto-build@3.1.1 init
    ```
 
-   `init` asks which plans you have and sets everything up. To skip the prompts, pass your plan IDs directly (for example: `npx t3-auto-build@3.1.0 init --claude-tier max --codex-tier plus --antigravity-tier pro --yes`).
+   `init` asks which plans you have and sets everything up. To skip the prompts, pass your plan IDs directly (for example: `npx t3-auto-build@3.1.1 init --claude-tier max --codex-tier plus --antigravity-tier pro --yes`).
 
 2. **Check the install:**
 
    ```sh
-   npx t3-auto-build@3.1.0 doctor
+   npx t3-auto-build@3.1.1 doctor
    ```
 
 3. **Restart T3 Code** (and any open Claude Code sessions). Hooks and `settings.json` only load at startup.
@@ -103,10 +103,10 @@ Add any of these right after `$auto-build` (for example, `$auto-build --budget -
 
 ## FAQ & troubleshooting
 
-- **How does it handle quota?** It uses your standard models first and keeps limited premium models only as backup. It pauses a provider or model pool that has 3% or less left, and lifts that pause on the next check if the quota resets early. Add `--budget` to use less quota, or run `npx t3-auto-build@3.1.0 quota status` to see active pauses. When the 12-hour availability cache is stale, `preflight` / `check-models` sends a tiny probe per standard model; if an API key env var (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) is set in your shell, provider CLIs may bill probes to your API account.
+- **How does it handle quota?** It uses your standard models first and keeps limited premium models only as backup. It pauses a provider or model pool that has 3% or less left, and lifts that pause on the next check if the quota resets early. Add `--budget` to use less quota, or run `npx t3-auto-build@3.1.1 quota status` to see active pauses. When the 12-hour availability cache is stale, `preflight` / `check-models` sends a tiny probe per standard model; if an API key env var (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) is set in your shell, provider CLIs may bill probes to your API account.
 - **What about privacy?** `t3-auto-build` itself has zero dependencies, makes no network requests, and keeps its caches and run ledger on your machine. It does invoke your installed provider CLIs (`claude`, `codex`, `agy`), which send live prompts and usage checks to those providers using your existing logins.
-- **How do I update?** Run `npx t3-auto-build@3.1.0 init --yes` (or, if installed globally, run `npm install -g t3-auto-build@3.1.0`, then `t3-auto-build init --yes`), then restart T3 Code. Your edited files are preserved unless you pass `--force` (which backs them up first). An edited hook file stops `init` until you use `--force`. Coming from 1.x or 2.x? Run `npx t3-auto-build@3.1.0 upgrade` instead (`init --yes` keeps the old config format).
-- **How do I uninstall?** Run `npx t3-auto-build@3.1.0 uninstall`, then restart T3 Code. It removes installed files and caches while keeping files you edited, your cooldown file, and your run ledger. If installed globally, also run `npm uninstall -g t3-auto-build`.
+- **How do I update?** Run `npx t3-auto-build@3.1.1 init --yes` (or, if installed globally, run `npm install -g t3-auto-build@3.1.1`, then `t3-auto-build init --yes`), then restart T3 Code. Your edited files are preserved unless you pass `--force` (which backs them up first). An edited hook file stops `init` until you use `--force`. Coming from 1.x or 2.x? Run `npx t3-auto-build@3.1.1 upgrade` instead (`init --yes` keeps the old config format).
+- **How do I uninstall?** Run `npx t3-auto-build@3.1.1 uninstall`, then restart T3 Code. It removes installed files and caches while keeping files you edited, your cooldown file, and your run ledger. If installed globally, also run `npm uninstall -g t3-auto-build`.
 - **Why did `doctor` warn about a missing CLI?** Warnings about a provider CLI you only use inside T3 Code (or optional tools like `rg` / `sg`) are informational (exit code `0`) and do not stop `$auto-build` from working. If hooks do not seem active, restart T3 Code.
 
 ---
@@ -135,10 +135,10 @@ hooks.
 
 ### Read-only inspection & non-interactive examples
 
-Non-interactive fresh install with explicit tiers (from a clone, use `node bin/cli.mjs` in place of `npx t3-auto-build@3.1.0`):
+Non-interactive fresh install with explicit tiers (from a clone, use `node bin/cli.mjs` in place of `npx t3-auto-build@3.1.1`):
 
 ```sh
-npx t3-auto-build@3.1.0 init --claude-tier max --codex-tier plus --antigravity-tier pro --yes
+npx t3-auto-build@3.1.1 init --claude-tier max --codex-tier plus --antigravity-tier pro --yes
 ```
 
 `init` prints what it resolved:
@@ -159,14 +159,14 @@ Fill the `12h` availability cache (probes run only when the cache is stale; see
 [Availability checks](#availability-checks)):
 
 ```sh
-npx t3-auto-build@3.1.0 check-models
+npx t3-auto-build@3.1.1 check-models
 ```
 
 Read-only inspection commands (no config writes, no live probes):
 
-- Active quota cooldown locks: `npx t3-auto-build@3.1.0 quota status`
-- Availability cache age, model status, and drift counts: `npx t3-auto-build@3.1.0 availability status`
-- Preview model drift promotions without probing or writing: `npx t3-auto-build@3.1.0 sync-models --apply --dry-run`
+- Active quota cooldown locks: `npx t3-auto-build@3.1.1 quota status`
+- Availability cache age, model status, and drift counts: `npx t3-auto-build@3.1.1 availability status`
+- Preview model drift promotions without probing or writing: `npx t3-auto-build@3.1.1 sync-models --apply --dry-run`
 
 The skill calls `t3-auto-build ...`. From a clone, `npm link` puts that command on `PATH`.
 Without it the skill reads the cooldown and availability files directly.
@@ -291,7 +291,8 @@ cheapest configured standard model:
 - With a Claude or Codex CLI installed, it sends one probe. Success clears the lock; any other result
   moves `recheckAfter` 6 hours ahead.
 - Otherwise (such as Antigravity) it prints `recheck-via-t3: <provider> (<model>)`. The skill then
-  clears the lock, sends a one-word canary `delegate_task`, and re-locks only on a rate limit.
+  clears the provider lock (`--keep-pools`, preserving pool locks), sends a one-word canary `delegate_task`,
+  and re-locks only on a rate limit.
 
 Model and pool locks are not rechecked, though a live quota read can lift a
 [threshold lock](#quota-readers-and-pace) early.
@@ -571,7 +572,7 @@ t3-auto-build availability mark <provider:model> <available|plan-restricted|unav
 t3-auto-build availability status
 t3-auto-build quota set <subject> [--pool <name>] [--burst|--5h|--weekly|--until <when>] [--reason <text>]
 t3-auto-build quota status
-t3-auto-build quota clear <subject> | --all
+t3-auto-build quota clear <subject> [--keep-pools] | --all
 t3-auto-build quota check [subject] [--refresh] [--on-error] [--claude-usage] [--json]
 t3-auto-build trace record <json> | --step <name> [field flags]
 t3-auto-build stats [--days <n>] [--json]
@@ -633,6 +634,7 @@ t3-auto-build --version | --help
 | `--burst`, `--5h`, `--weekly`, `--until <when>` | quota set | Lock window; one only. Default `--burst`. |
 | `--reason <text>` | quota set, availability mark | Note shown by the status command. |
 | `--all` | quota clear | Remove every lock. |
+| `--keep-pools` | quota clear | With a provider, clear `provider:<p>` while keeping `tier:<p>:*` pool locks. |
 | `--on-error` | quota check | Re-read after a quota error and answer `retry` or `failover` (needs a subject). See [Quota](#quota). |
 | `--claude-usage` | quota check | Read Claude usage even if `quota.claudeUsage` is `false`. |
 
@@ -700,7 +702,7 @@ t3-auto-build stats --days 7
 - An entry needs a step, model or outcome. The JSON form also accepts `ts` and `failoverFrom`. Quoting
   JSON differs between shells; the field flags work everywhere.
 - `stats` reports runs (entries with step `run`), steps, providers, models, failovers, audit rejections
-  (outcome containing `reject`) and average step duration. It reads only the current ledger.
+  (outcome containing `reject`) and average step duration across the rotated `.1` and current ledgers.
 
 ### doctor --fix
 
@@ -768,7 +770,7 @@ v1 and v2 configs keep loading, with the retired list enforced. One command conv
 `schemaVersion: 3`:
 
 ```sh
-npx t3-auto-build@3.1.0 upgrade
+npx t3-auto-build@3.1.1 upgrade
 ```
 
 What `upgrade` does for both:
@@ -780,7 +782,7 @@ What `upgrade` does for both:
 - Re-renders the managed files you have not edited and updates `settings.json`.
 - Does nothing on a config that is already schema 3.
 
-Already on 3.x? Re-run `init` (for example `npx t3-auto-build@3.1.0 init --yes`). It keeps your plans and
+Already on 3.x? Re-run `init` (for example `npx t3-auto-build@3.1.1 init --yes`). It keeps your plans and
 settings and refreshes the skill, rules file, hooks and core files you have not edited. `doctor` warns
 when the installed files are older than the CLI.
 
@@ -801,7 +803,7 @@ added to `retiredModels`. The new [config keys](#configuration) use their defaul
 3. Set your real tiers:
 
    ```sh
-   npx t3-auto-build@3.1.0 init --claude-tier max --codex-tier pro-200 --antigravity-tier pro
+   npx t3-auto-build@3.1.1 init --claude-tier max --codex-tier pro-200 --antigravity-tier pro
    ```
 
    Until then no cross-hosted model or Claude scarce model is configured (Codex `plus` includes scarce `astra` overflow).
@@ -856,7 +858,7 @@ Existing `tier:<provider>:heavy` cooldown keys are still read.
 ```sh
 t3-auto-build quota set <provider|model|provider:model> [--pool <name>] [--burst|--5h|--weekly|--until <when>] [--reason <text>]
 t3-auto-build quota status
-t3-auto-build quota clear <provider|model|provider:model>   # or --all
+t3-auto-build quota clear <provider|model|provider:model> [--keep-pools]   # or --all
 t3-auto-build quota check [subject] [--refresh] [--on-error] [--claude-usage] [--json]
 ```
 
@@ -871,9 +873,9 @@ t3-auto-build quota check [subject] [--refresh] [--on-error] [--claude-usage] [-
   capped at 14 days. A manual `--until` is not capped.
 - `status` drops expired locks and prints the rest.
 - `clear <provider>` (or `clear provider:<provider>`) removes its provider and pool locks, not its
-  model locks. `clear <model>` removes that model's lock; `clear <provider:model>` removes that
-  hosting's model lock (and any matching unqualified model lock). `--all` deletes the file, even a
-  corrupt one.
+  model locks; add `--keep-pools` to clear only the provider lock while keeping `tier:<p>:*` pool
+  locks. `clear <model>` removes that model's lock; `clear <provider:model>` removes that hosting's
+  model lock (and any matching unqualified model lock). `--all` deletes the file, even a corrupt one.
 - `check` reads remaining quota via the provider readers below (reusing `auto-build-quota.json`
   while fresh unless `--refresh` or `--on-error` is given), updates the cache, and writes threshold
   auto-locks for windows at or below `quota.minRemainingPct`. A live read also
@@ -1034,7 +1036,8 @@ PreToolUse guards:
   contains a command substitution or a brace list such as `{a,b}`; is a bare variable, the current
   directory or `*`; has a `..` or `.git` segment; or is a dot-file glob such as `.*`. A command too
   costly to scan is also blocked.
-- **Delegate calls** (`delegate_task`), in order: [speed mode](#speed-mode-guard), provider/model
+- **Delegate calls** (`delegate_task`, deferred `tool_call` wrappers targeting `delegate_task`, and
+  `acp-mcp-call` / `T3_ACP_MCP_CALL` `Bash` calls), in order: [speed mode](#speed-mode-guard), provider/model
   conflict, retired, user-banned, plan-restricted, availability, per-provider allowlist (a trailing
   `-YYYYMMDD` suffix is ignored), then cooldown locks.
 
@@ -1045,15 +1048,18 @@ destructive-command guards need no config.
 ### Known limits
 
 - The command guards cover the `Bash` tool only and use simple patterns. They are a safety net, not a
-  sandbox.
+  sandbox. Deferred `tool_call` wrappers and `Bash` ACP fallback calls (`acp-mcp-call`,
+  `T3_ACP_MCP_CALL`) are inspected only when targeting `delegate_task` (or nested `tool_call`); ACP
+  `Bash` calls require a literal JSON object payload without `$` substitution.
 - The `rm` guard matches text. Obfuscated `rm`, PowerShell removal commands such as `Remove-Item`, and
   `find -delete` are **not** caught. Other variables are not expanded. Harmless text can match:
   `echo rm -rf .` is blocked. A very long command with many `rm` calls is blocked unchecked; split it up.
 - Force flags after `git push` (`-f`, `--force…`) and `+ref` refspecs are blocked, including
   `--force-with-lease`. A branch name such as `bug-fix` is not.
 - The delegate guard reads `model` and the provider fields (`provider`, `providerInstanceId`,
-  `driverKind`) at the top level of `tool_input` and under `target` (T3 Code's shape). A call without
-  a model skips the model checks; the speed-mode guard and provider cooldowns still apply.
+  `driverKind`) at the top level of `tool_input` and under `target` (T3 Code's shape), as well as inside
+  deferred `tool_call.arguments` and literal ACP `Bash` JSON payloads. A call without a model skips the
+  model checks; the speed-mode guard and provider cooldowns still apply.
 - No `Stop` hook is installed.
 - Legacy PowerShell hooks (`safety-guard.ps1`, `post-format.ps1`, `pre-compact.ps1`,
   `session-start.ps1`): if still wired in `settings.json` from an earlier local setup, remove them so

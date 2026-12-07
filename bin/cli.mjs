@@ -28,7 +28,7 @@ Commands:
   availability status          show cache age, model status, and discovered drift
   quota set <subject>          lock a provider/model, or a model pool with --pool
   quota status                 show active locks and drop expired ones
-  quota clear [subject]        remove locks of a provider/model (or --all)
+  quota clear [subject] [--keep-pools]  remove locks of a provider/model (or --all)
   quota check [subject]        read remaining quota of a provider or provider:model
   preflight                    check models, then print locks, ladders, baseline and resume state
   ref <topic>                  print reference text: ${REF_TOPICS.join(' | ')}
@@ -82,7 +82,7 @@ quota set only:
   --burst | --5h | --weekly    lock window (default burst)
   --until <when>               ISO time or duration such as 90m or 1w2d
   --reason <text>              note shown by quota status
-quota clear flag: --all        remove every lock
+quota clear flags: --all (remove every lock), --keep-pools (with a provider, keep tier:<p>:* locks)
 
 quota check only:
   --refresh                    ignore the quota cache TTL
@@ -125,7 +125,7 @@ Examples:
   Overflow to cross-hosted models requires an explicit provider, e.g. antigravity:claude-opus-5-5.`;
 
 const VALUE_FLAGS = ['target', 'preset', 'modules', 'compaction', 'tiers', 'providers', 'until', 'reason', 'parent', 'claude-tier', 'codex-tier', 'antigravity-tier', 'ttl', 'pool', 'skill-targets', 'flags', 'cwd', 'days', 'step', 'model', 'provider', 'outcome', 'level', 'shape', 'effort', 'duration'];
-const SWITCHES = ['yes', 'force', 'help', 'version', 'probe', 'dry-run', 'all', 'auto', 'refresh', 'probe-scarce', 'recheck-locks', 'apply', 'json', 'allow-usage-credits', 'allow-fast-modes', 'verified-org', 'fix', 'on-error', 'claude-usage', 'reset-ladders', ...QUOTA_WINDOWS];
+const SWITCHES = ['yes', 'force', 'help', 'version', 'probe', 'dry-run', 'all', 'keep-pools', 'auto', 'refresh', 'probe-scarce', 'recheck-locks', 'apply', 'json', 'allow-usage-credits', 'allow-fast-modes', 'verified-org', 'fix', 'on-error', 'claude-usage', 'reset-ladders', ...QUOTA_WINDOWS];
 const TRACE_FLAGS = ['step', 'model', 'provider', 'outcome', 'level', 'shape', 'effort', 'duration'];
 const COMMAND_FLAGS = {
   init: ['preset', 'modules', 'compaction', 'tiers', 'probe', 'yes', 'force', ...Object.values(TIER_FLAGS).map((f) => f.slice(2)), 'parent', 'allow-usage-credits', 'allow-fast-modes', 'verified-org', 'skill-targets', 'reset-ladders'],
@@ -135,7 +135,7 @@ const COMMAND_FLAGS = {
   'sync-models': ['dry-run', 'providers', 'yes', 'auto', 'force', 'refresh', 'probe-scarce', 'apply'],
   'availability mark': ['ttl', 'reason'], 'availability status': [],
   'quota set': [...QUOTA_WINDOWS, 'until', 'reason', 'pool'],
-  'quota status': [], 'quota clear': ['all'], 'quota check': ['refresh', 'on-error', 'claude-usage', 'json'],
+  'quota status': [], 'quota clear': ['all', 'keep-pools'], 'quota check': ['refresh', 'on-error', 'claude-usage', 'json'],
 };
 const ARGUMENTS = { upgrade: [0, 0], 'availability mark': [2, 2], 'quota set': [1, 1], 'quota clear': [0, 1], 'quota check': [0, 1], ref: [1, 1], 'trace record': [0, 1] };
 
@@ -278,7 +278,7 @@ function quota(action, target, subject, flags) {
   if (action === 'check') return quotaReport(target, subject, flags);
   if (action === 'clear') {
     if ((subject === undefined) !== Boolean(flags.all)) throw new CliError('quota clear needs a provider, a model or --all (not both)', 2);
-    return quotaClear(target, flags.all ? { all: true } : subject);
+    return quotaClear(target, flags.all ? { all: true } : subject, { keepPools: Boolean(flags['keep-pools']) });
   }
   const chosen = [...QUOTA_WINDOWS, 'until'].filter((name) => flags[name] !== undefined);
   if (chosen.length > 1) throw new CliError(`use only one of ${chosen.map((name) => `--${name}`).join(', ')}`, 2);
@@ -309,10 +309,8 @@ function trace(target, json, flags) {
   } else {
     try { entry = parseJson(json); } catch { throw new CliError('trace record: the entry is not valid JSON', 2); }
   }
-  const { telemetry } = loadConfig(target);
-  if (telemetry?.enabled === false) return console.log('telemetry is disabled; nothing was recorded');
-  recordTrace(target, entry, { maxBytes: telemetry?.maxBytes });
-  console.log('recorded');
+  const recorded = recordTrace(target, entry);
+  console.log(recorded ? 'recorded' : 'telemetry is disabled; nothing was recorded');
 }
 
 function stats(target, flags) {
