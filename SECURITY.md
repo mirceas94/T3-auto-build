@@ -84,7 +84,12 @@ does not enable it.
 - An alias cannot spoof model or provider identity: it cannot link names of two providers or two
   built-in models. It also cannot involve a retired model or form a cycle.
 - A `models` entry for a retired model is rejected. One that puts a model on a provider other than its
-  native one needs an explicit `"crossHosted": true`. Valid `models` entries are not yet applied.
+  native one needs an explicit `"crossHosted": true`. Valid `models` entries (with optional `bands` and
+  `effort`) are applied across `loadConfig()`, ladders, `preflight`, `check-models`, `sync-models`,
+  `auto-build-runtime.json` (tracked via content SHA-256 `overridesHash`), and `SKILL.md` rendering,
+  inheriting omitted `pool`/`scarceQuota`/`family`/`version` from existing/built-in models, keeping
+  `scarceQuota` / `crossHosted` models in overflow placement, and skipping banned or retired models.
+- Symlinked `catalog.overrides.json` files (or paths resolving outside `<config dir>`) are refused.
 - An alias never replaces a `modelIds` entry already in the config.
 - Any validation error drops the whole file except a well-formed `retiredModels` list, with a warning.
 
@@ -134,12 +139,12 @@ A documented guard that fails on a plain, direct form of what it claims to block
   provider detection only checks whether CLI binaries and provider config directories exist.
 - `init` reads `settings.json` and, when it changes it, keeps `settings.json.bak`. The backup holds
   everything the original held, including any secret stored there.
-- Nothing is sent anywhere: the package's own code opens no network connections. `trace record` appends
-  to a local ledger, `<config dir>/auto-build-ledger.jsonl`, holding only time, level, shape, effort,
-  step, provider, model, outcome, failover source and duration. Text is cut to 120 characters, so do not
-  put secrets in it. It rotates to `.1` at `telemetry.maxBytes` (default 1 MiB), `stats` aggregates
-  across the rotated `.1` and current ledgers, `telemetry.enabled: false` disables recording, and the
-  ledger is kept by `uninstall`.
+- Nothing is sent anywhere: the package's own code opens no network connections. `trace record` and
+  `finish` append to a local ledger, `<config dir>/auto-build-ledger.jsonl`, holding only time, level,
+  shape, effort, step, provider, model, outcome, failover source and duration. Text is cut to 120
+  characters, so do not put secrets in it. It rotates to `.1` at `telemetry.maxBytes` (default 1 MiB)
+  under a file lock, `stats` aggregates across the rotated `.1` and current ledgers, `telemetry.enabled:
+  false` disables recording, and the ledger is kept by `uninstall`.
 - It runs official provider CLIs, which may use the network, for model probes (`sync-models`,
   `init --probe`, and `check-models` or `preflight` when the cache is stale or with `--refresh`; lock
   rechecks also probe), version checks (`check-models`, `preflight`, `doctor`). Quota reads (`quota check`,
@@ -150,13 +155,22 @@ A documented guard that fails on a plain, direct form of what it claims to block
   probes to be billed to the API.
 - `check-models` and `preflight` also run any command listed under `discovery` in the config.
   Treat the config as executable: do not use one you did not write or review.
-- `preflight` and `doctor --fix` run `git` in the project directory. Hooks also run local tools found on
-  `PATH`: `git` in the project directory, and the formatters
-  `biome`, `prettier`, `ruff` or `gofmt` on edited files. These tools can load project configuration,
-  and some formatters load project plugins, so treat an untrusted repository accordingly.
-- `preflight` (Step 0, with `--flags`) appends `/.claude/auto-build-*` to the project's git `info/exclude` when the run files are not ignored, and moves `.claude/auto-build-state.json` and
-  `.claude/auto-build-plan.md` into `.claude/auto-build-saved/` and deletes saved runs past the newest
-  5. It refuses to act when `.claude` or that folder resolves outside the project (a committed link),
-  accepts only the timestamp ids it generates, and replaces a link at a file it writes instead of
-  writing through it. The plan, lessons and state files are project content: `preflight` prints them
-  as data, cleaned of control characters.
+- `preflight`, `check-diff`, `audit-scope`, and `doctor --fix` run `git` in the project directory (passing
+  `--no-pager -c core.quotepath=false -c core.fsmonitor=false -c diff.external= -c core.pager=cat`, plus
+  `--relative --no-show-signature` for `git log` in `audit-scope`). `audit-scope` reads manifests as
+  bounded text only without executing repo scripts or following symlinks outside `--path`/`cwd`. Hooks
+  also run local tools found on global `PATH`: `git` in the project directory, and the formatters
+  `biome`, `prettier`, `ruff`, `gofmt`, `rustfmt`, or `shfmt` on edited files (never `node_modules/.bin`).
+  These tools can load project configuration, and some formatters load project plugins, so treat an
+  untrusted repository accordingly.
+- `preflight` (Step 0, with valid `--flags` and neither `--dry-run` nor `--audit`) appends
+  `/.claude/auto-build-*` to the project's git `info/exclude` when the run files are not ignored, and
+  moves `.claude/auto-build-state.json` and `.claude/auto-build-plan.md` into `.claude/auto-build-saved/`
+  and deletes saved runs past the newest 5. It refuses to act when `.claude` or that folder resolves
+  outside the project (a committed link), accepts only the timestamp ids it generates, and replaces a
+  link at a file it writes instead of writing through it. The plan, lessons and state files are project
+  content: `preflight` prints them as data, cleaned of control characters.
+- `finish`, `check-plan`, `audit-report`, `runs`, and `lessons` all verify `.claude` and target files
+  stay inside `cwd` without traversing symlinks/junctions. `audit-report` locks and atomically rotates
+  `.claude/auto-build-audit.next.json` → `.json` / `.prev.json` using SHA-256 fingerprints, and
+  `preflight` restricts `--live=<url>` to `http://` and `https://` URLs only.

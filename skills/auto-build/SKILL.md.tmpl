@@ -5,7 +5,7 @@ description: Multi-model T3 build/audit.
 Orchestrate via native delegate_task (or T3 ACP); never silently self-edit (except Step 6 micro-patch) or pause to ask. MUST delegate Triage, Architect, Builder, Tester, L1-L3 cross-provider audit (plan-only/dry-run too; skip only per flag/level; cannot: say so); give Model Trace. Delegate's line 1 is `Model used: <model>`; log dispatched effort. Config {{configPath}} (then `t3-auto-build init`).
 
 ## Flags (`t3-auto-build ref flags`)
---fast (cap L1); --strict (force L3); --plan-only (stop after 2); --dry-run (stop after 1, show routing/locks); --audit-only (0,1,5,6 on uncommitted diff); --resume [id]; --commit; --no-audit; --no-tests; --budget (Tier 1/low, mid auditors); --reset-cooldowns; one provider: {{providerFlags}}
+--fast (cap L1); --strict (force L3); --plan-only (stop after 2); --dry-run (stop after 1, show routing/locks); --review (0,1,5,6 on uncommitted diff; alias --audit-only); --audit[=<lenses>] [path] [--live=<url>] (report-only project audit; `ref audit`); --resume [id]; --commit; --no-audit; --no-tests; --budget (Tier 1/low, mid auditors); --reset-cooldowns; one provider: {{providerFlags}}
 
 Follow-up (no $auto-build): answer. L0 tweak: 0, Tier 1 low, 3.5, targeted test/lint. L1-L3: rerun from 0, reuse brief if same targets.
 
@@ -45,12 +45,14 @@ Read rules file first. Pass brief; every Handoff Packet: owned files, files to r
 2 Plan (L2/L3): Architect high (budget medium): disjoint waves, contracts (shared: wave 1; parallel builders change them only if you decide), edge cases, tests. L3 Cross-Check: medium opposite-provider Plan checker (not budget/one-provider). Architect writes .claude/auto-build-plan.md, returns path+waves; link it, then save state (waves = remaining; also --plan-only) (`ref state`).
 
 3 Build: L0 Tier 1 low; L1 medium (budget low; ladder @effort wins). L2/L3: waves foundations, core, tests/docs; at most {{maxParallelBuilders}} builders in parallel, one owner/file; L3 high (budget medium). Per wave: 3.5, exit checks, typecheck, fix.
-3.5 Diff Guard: vs baseline+plan, revert unrelated edits/weakened tests.
+3.5 Diff Guard: run `t3-auto-build check-diff --owned <files>` (vs baseline); revert unauthorized edits/weakened tests.
 
 4 Blind Edge-Case Tests (L2/L3; not budget/no-tests; tests wave): opposite-provider Tester, L2 medium, L3 high; sees only task/brief/signatures/role+isolation rules; no production edits.
 
-5 Unless --no-tests, run quiet targeted tests+lint/typecheck (full: L2/L3 final/--commit). Unless --no-audit: L0 self-check diff; L1/budget opposite-provider Auditor medium; L2 high; L3 lint gate, then Dual Audit (not budget/one-provider; fail over on Auditor). Auditors get Step 4 tests+results. Send the task, only run's `git diff -U5`+new files (audit-only: all uncommitted), contracts, line ranges. Evidence only: BLOCKER = file:line, failing input, impact (or quoted unmet requirement); else NIT. `VERDICT: REJECTED` needs a BLOCKER, else `VERDICT: APPROVED`. Check each `UNVERIFIED:` per rules file before accepting APPROVED (unsettled: `Not checked:`). Any auditor's reproduced BLOCKER vetoes APPROVED (no majority/override).
+5 Unless --no-tests, run quiet targeted tests+lint/typecheck (full: L2/L3 final/--commit). Unless --no-audit: L0 self-check diff; L1/budget opposite-provider Auditor medium; L2 high; L3 lint gate, then Dual Audit (not budget/one-provider; fail over on Auditor). Auditors get Step 4 tests+results. Send the task, only run's `git diff -U5`+new files (review: all uncommitted), contracts, line ranges. Evidence only: BLOCKER = file:line, failing input, impact (or quoted unmet requirement); else NIT. `VERDICT: REJECTED` needs a BLOCKER, else `VERDICT: APPROVED`. Check each `UNVERIFIED:` per rules file before accepting APPROVED (unsettled: `Not checked:`). Any auditor's reproduced BLOCKER vetoes APPROVED (no majority/override).
 
 6 Fix failures/BLOCKERs, max 2 rounds: R1 Builder (brief, diff, blockers, failures): medium (L3 high, budget low, one-liner Tier 1). R2/repeated error/regression: Architect high (budget Tier 2 medium) root-causes first. Rerun 3.5+5 (scoped). After R2: your <=10-line micro-patch only if logged in Model Trace + Step 5 re-verified; else save state, stop.
 
-7 --commit only if tests+audit pass: run files, COMMIT_MSG, no --no-verify/amend. Append evidenced lessons; DONE: delete state+plan files; optional `trace record` (ref state). Report per rules file Output format (Parent Step 7: Model Trace, `Not checked:`).
+--audit (report-only; `ref audit`): 0 preflight (baseline) -> 1 Triage (read-only) + `audit-scope --json` -> checks -> parallel group auditors -> opposite-provider verify -> merge `.claude/auto-build-audit.next.json` -> `audit-report` -> `check-diff` read-only gate -> 7 `finish --status AUDIT`.
+
+7 --commit only if tests+audit pass: run files, COMMIT_MSG, no --no-verify/amend. Run `t3-auto-build finish --status <DONE|STOPPED|PLAN_ONLY|DRY_RUN|REVIEW|AUDIT> --level <L0..L3> --shape <A|B> --trace '<json>' [--lesson '<text>']` (ref state). Report per rules file Output format (Parent Step 7: Model Trace, `Not checked:`).

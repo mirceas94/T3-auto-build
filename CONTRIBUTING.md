@@ -36,9 +36,10 @@ is skipped under Git; delete it afterwards anyway if you run tests without Git.
   and any email address that does not contain `noreply`. Use placeholders such as `<name>`, `$HOME`
   or `%USERPROFILE%`.
 - **Small skill.** `skills/auto-build/SKILL.md.tmpl` must render within 8192 bytes for every tier
-  combination (`test/template.test.mjs`). Put details in the `RULES` text in `lib/ref.mjs`, which is
-  installed as `auto-build-rules.md`. To try a change in a real run, install from your clone with
-  `node bin/cli.mjs init --yes`, then restart T3 Code.
+  combination and with active catalog override models (`test/template.test.mjs`). Put details in
+  `lib/ref.mjs` (`RULES`, installed as `auto-build-rules.md`, or on-demand `ref` topics such as
+  `ref audit`) or in deterministic CLI commands. To try a change in a real run, install from your
+  clone with `node bin/cli.mjs init --yes`, then restart T3 Code.
 
 ## Tests
 

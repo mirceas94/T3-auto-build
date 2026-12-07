@@ -607,7 +607,7 @@ test('post-tool-use dispatches by extension in order, never interprets paths, al
 
   fs.mkdirSync(bin);
   assert.deepEqual(format('a.js'), [], 'no formatter available');
-  for (const name of ['prettier', 'ruff', 'gofmt']) fakeTool(bin, name);
+  for (const name of ['prettier', 'ruff', 'gofmt', 'rustfmt', 'shfmt']) fakeTool(bin, name);
   for (const name of ['a.js', 'a.jsx', 'a.ts', 'a.TSX', 'a.json', 'a.css', 'a.md']) {
     assert.deepEqual(format(name), [['prettier', '--write', 'FILE']], name);
   }
@@ -615,7 +615,18 @@ test('post-tool-use dispatches by extension in order, never interprets paths, al
   assert.deepEqual(format('a.ts'), [['biome', 'format', '--write', 'FILE']]);
   assert.deepEqual(format('a.py'), [['ruff', 'format', 'FILE']]);
   assert.deepEqual(format('a.go'), [['gofmt', '-w', 'FILE']]);
+  assert.deepEqual(format('a.rs'), [['rustfmt', 'FILE']]);
+  assert.deepEqual(format('a.sh'), [['shfmt', '-w', 'FILE']]);
   assert.deepEqual(format('a.txt'), []);
+
+  // Project-local node_modules/.bin formatters are never executed when not on PATH.
+  const localBin = path.join(box.dir, 'node_modules', '.bin');
+  fakeTool(localBin, 'rustfmt');
+  const prevPath = box.env.PATH;
+  box.env.PATH = path.join(box.dir, 'empty-bin');
+  fs.mkdirSync(box.env.PATH, { recursive: true });
+  assert.deepEqual(format('local.rs'), []);
+  box.env.PATH = prevPath;
 
   const marker = path.join(box.dir, 'pwned');
   const hostile = ['a & mkdir pwned & b.js','$(touch pwned).js', '`touch pwned`.js', '%PATH% ^! (1).js', "q';touch pwned;'.js"];

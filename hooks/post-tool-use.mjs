@@ -10,6 +10,8 @@ function formatters(extension) {
   if (WEB.includes(extension)) return [['biome', 'format', '--write'], ['prettier', '--write']];
   if (extension === '.py') return [['ruff', 'format']];
   if (extension === '.go') return [['gofmt', '-w']];
+  if (extension === '.rs') return [['rustfmt']];
+  if (extension === '.sh') return [['shfmt', '-w']];
   return [];
 }
 

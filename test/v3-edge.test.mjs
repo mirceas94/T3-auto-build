@@ -82,6 +82,8 @@ test('preflight preserves its snapshot contract, exhausted and filtered ladders,
   assert.equal(result.resume.valid, false);
   assert.match(result.resume.error, /not a JSON object/);
   assert.deepEqual(result.locks.map(({ key }) => key), ['provider:codex']);
+  assert.deepEqual(result.flags, []);
+  assert.deepEqual(result.errors, []);
   assert.ok(Object.values(result.ladders).flat().every((ref) => !/^gpt-/i.test(ref.split('@')[0])));
 
   write(box.path('auto-build-cooldowns.json'), {});

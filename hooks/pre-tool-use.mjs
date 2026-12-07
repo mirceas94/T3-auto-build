@@ -196,7 +196,39 @@ const TOOL_CALL_RE = /(?:^|[_:])tool_call$/i;
 const ACP_NAME_CORE = 'a["\'\\\\`]*c["\'\\\\`]*p["\'\\\\`]*-["\'\\\\`]*m["\'\\\\`]*c["\'\\\\`]*p["\'\\\\`]*-["\'\\\\`]*c["\'\\\\`]*a["\'\\\\`]*l["\'\\\\`]*l';
 const ACP_CORE_POSIX = new RegExp(`(?:${ACP_NAME_CORE}|\\$\\{?T3_ACP_MCP_CALL\\}?)`, 'gi');
 const ACP_CORE_PS = new RegExp(`(?:${ACP_NAME_CORE}|\\$\\{?(?:env:)?T3_ACP_MCP_CALL\\}?|%T3_ACP_MCP_CALL%)`, 'gi');
-const SHELL_RUNNER_RE = /^\s*(?:(?:[a-z_]\w*=\S+|(?:command|exec|builtin|nohup|time|sudo|(?:[a-z]:)?(?:[^\s"'/\\]*[/\\])*env)(?:\s+(?:-[a-z0-9-]+|[a-z_]\w*=\S+))*)\s+)*["'\\`]*(?:[a-z]:)?(?:[^\s"'/\\]*[/\\])*["'\\`]*(?:(?:(?:ba|z|da|a|k)?sh|pwsh|powershell|cmd)(?:\.exe)?|eval|iex|invoke-expression)["']?(?=\s|$)/i;
+const SHELL_RUNNER_NAMES = new Set(['bash', 'zsh', 'dash', 'ash', 'ksh', 'sh', 'pwsh', 'powershell', 'cmd', 'eval', 'iex', 'invoke-expression']);
+const SHELL_RUNNER_WRAPPERS = new Set(['command', 'exec', 'builtin', 'nohup', 'time', 'sudo', 'env']);
+const SHELL_RUNNER_ASSIGNMENT_RE = /^[a-z_]\w*=\S+$/i;
+const SHELL_RUNNER_OPTION_RE = /^-[a-z0-9-]+$/i;
+
+function isShellRunnerPrefix(owner) {
+  const words = owner.trim().split(/\s+/).filter(Boolean);
+  let index = 0;
+  while (index < words.length) {
+    let word = words[index];
+    while (word.length && `"'\\\``.includes(word[0])) word = word.slice(1);
+    while (word.length && `"'\\\``.includes(word.at(-1))) word = word.slice(0, -1);
+    if (SHELL_RUNNER_ASSIGNMENT_RE.test(word)) {
+      index += 1;
+      continue;
+    }
+    let basename = word.split(/[\\/]/).at(-1).replace(/^[a-z]:/i, '').toLowerCase();
+    if (basename.endsWith('.exe')) basename = basename.slice(0, -4);
+    if (SHELL_RUNNER_WRAPPERS.has(basename)) {
+      index += 1;
+      while (index < words.length) {
+        let option = words[index];
+        while (option.length && `"'\\\``.includes(option[0])) option = option.slice(1);
+        while (option.length && `"'\\\``.includes(option.at(-1))) option = option.slice(0, -1);
+        if (!SHELL_RUNNER_OPTION_RE.test(option) && !SHELL_RUNNER_ASSIGNMENT_RE.test(option)) break;
+        index += 1;
+      }
+      continue;
+    }
+    return SHELL_RUNNER_NAMES.has(basename);
+  }
+  return false;
+}
 const STDIN_FILE_REDIR_RE = /^0*(?:<<-?|<)(?!<)/;
 const STDIN_ANY_REDIR_RE = /^0*(?:<<<|<<-?|<)/;
 const STDIN_HERESTR_RE = /^0*<<<$/;
@@ -744,7 +776,7 @@ function acpDialectBlock(command, ps, posixCleanInline = new Set()) {
       const insideDoubleSubst = prefix.quote === '"' && /\$\(|`/.test(text.slice(prefix.quoteStart + 1, bounds.start));
       const ownerPrefix = scanShellPrefix(text, prefix.quoteStart, ps);
       const owner = text.slice(ownerPrefix.cmdStart, prefix.quoteStart);
-      if (!insideDoubleSubst && !SHELL_RUNNER_RE.test(owner)) continue;
+      if (!insideDoubleSubst && !isShellRunnerPrefix(owner)) continue;
     }
     const rest = text.slice(bounds.end);
     const args = [];

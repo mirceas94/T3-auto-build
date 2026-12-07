@@ -6,13 +6,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  CATALOG_OVERRIDES_FILE, POOLS, PROVIDERS, RETIRED_MODELS, SCARCE_POOL, inferProvider, isObject, isStringList,
-  loadCatalogOverrides, matchRetired, normalizeModel, normalizeName, validateCatalogOverrides,
+  CATALOG_OVERRIDES_FILE, POOLS, PROVIDERS, PROVIDER_DISPLAY, RETIRED_MODELS, SCARCE_POOL, inferProvider, isObject,
+  isStringList, loadCatalogOverrides, matchRetired, normalizeModel, normalizeName, normalizeOverrideModel,
+  validateCatalogOverrides,
 } from './_catalog.mjs';
 
 export {
-  CATALOG_OVERRIDES_FILE, POOLS, PROVIDERS, RETIRED_MODELS, SCARCE_POOL, inferProvider, isObject, isStringList,
-  loadCatalogOverrides, matchRetired, normalizeModel, normalizeName, validateCatalogOverrides,
+  CATALOG_OVERRIDES_FILE, POOLS, PROVIDERS, PROVIDER_DISPLAY, RETIRED_MODELS, SCARCE_POOL, inferProvider, isObject,
+  isStringList, loadCatalogOverrides, matchRetired, normalizeModel, normalizeName, normalizeOverrideModel,
+  validateCatalogOverrides,
 };
 
 export const CONFIG_FILE = 'auto-build.config.json';
@@ -518,6 +520,23 @@ export function loadConfig(configDir) {
     }
     // The config's own modelIds win over an alias for the same name.
     if (Object.keys(overrides.aliases ?? {}).length) config.modelIds = { ...overrides.aliases, ...config.modelIds };
+    if (Array.isArray(overrides.models) && overrides.models.length) {
+      const allowlist = Object.fromEntries(Object.entries(config.allowlist).map(([group, list]) => [group, [...list]]));
+      const models = [...config.models];
+      for (const rawEntry of overrides.models) {
+        const modelKey = normalizeName(rawEntry.model.trim());
+        const existingIdx = models.findIndex((m) => canonicalProvider(m.provider) === rawEntry.provider && normalizeName(m.model) === modelKey);
+        const entry = normalizeOverrideModel(rawEntry, existingIdx >= 0 ? models[existingIdx] : null);
+        if (matchRetired(entry.model, config.retiredModels) || isBanned(entry.model, config.bannedModels, config)) continue;
+        if (existingIdx >= 0) models[existingIdx] = { ...models[existingIdx], ...entry };
+        else models.push(entry);
+        const displayKey = Object.keys(allowlist).find((group) => canonicalProvider(group) === entry.provider) ?? PROVIDER_DISPLAY[entry.provider];
+        allowlist[displayKey] ??= [];
+        if (!allowlist[displayKey].some((name) => normalizeName(name) === modelKey)) allowlist[displayKey].push(entry.model);
+      }
+      config.models = models;
+      config.allowlist = allowlist;
+    }
   }
   return config;
 }

@@ -58,6 +58,8 @@ test('resolves every ladder with a config hash, expiry and empty state', async (
   assert.deepEqual(Object.keys(result.ladders), LADDERS);
   for (const [slot, entries] of Object.entries(result.ladders)) assert.ok(entries.length > 0, slot);
   assert.deepEqual([result.locks, result.canaries, result.baseline, result.resume], [[], [], [], null]);
+  assert.deepEqual(result.flags, []);
+  assert.deepEqual(result.errors, []);
 
   const text = formatPreflight(result);
   assert.match(text, /^locks: none$/m);
@@ -326,9 +328,10 @@ test('the baseline lists git changes', { skip: !GIT && 'git is not installed' },
   assert.deepEqual((await box.preflight({ cwd: repo })).baseline, [], 'not a repository');
   assert.equal(spawnSync(GIT, ['-C', repo, 'init', '-q'], { env: box.env }).status, 0);
   write(path.join(repo, 'a.txt'), '1');
+  write(path.join(repo, 'nested', 'b.txt'), '2');
   const result = await box.preflight({ cwd: repo });
-  assert.deepEqual(result.baseline, ['?? a.txt']);
-  assert.match(formatPreflight(result), /^baseline: 1 changed\n {2}\?\? a\.txt$/m);
+  assert.deepEqual(result.baseline, ['?? a.txt', '?? nested/b.txt']);
+  assert.match(formatPreflight(result), /^baseline: 2 changed\n {2}\?\? a\.txt\n {2}\?\? nested\/b\.txt$/m);
 });
 
 test('an unreadable config or lock file stops the run', async (t) => {
@@ -382,4 +385,63 @@ test('CLI preflight prints JSON or text and checks --cwd', (t) => {
   const missing = box.cli('preflight', '--cwd', path.join(box.dir, 'missing'));
   assert.equal(missing.status, 2);
   assert.match(missing.stderr, /--cwd is not a directory/);
+});
+
+test('--audit-only normalizes to --review with a deprecation warning, including in resume state', async (t) => {
+  const box = setup(t);
+  write(path.join(box.dir, '.claude', 'auto-build-state.json'), { flags: ['--audit-only', '--budget', '--review'] });
+  const result = await box.preflight({ flags: '--audit-only --fast --resume' });
+  assert.deepEqual(result.flags, ['--review', '--fast', '--resume']);
+  assert.deepEqual(result.errors, []);
+  assert.ok(result.warnings.includes('--audit-only is deprecated; use --review'));
+  assert.deepEqual(result.resume.state.flags, ['--review', '--budget']);
+  assert.match(formatPreflight(result), /^warning: --audit-only is deprecated; use --review$/m);
+
+  const review = await box.preflight({ flags: '--review --fast --resume' });
+  assert.deepEqual(review.flags, ['--review', '--fast', '--resume']);
+  assert.ok(!review.warnings.some((warning) => warning.includes('--audit-only')));
+
+  const formattedErr = formatPreflight({ ...review, errors: ['incompatible flags'] });
+  assert.match(formattedErr, /^error: incompatible flags$/m);
+});
+
+test('--audit preserves active build state/plan, rejects incompatible flags, and validates --live URLs', async (t) => {
+  const box = setup(t);
+  const state = path.join(box.dir, '.claude', 'auto-build-state.json');
+  const plan = path.join(box.dir, '.claude', 'auto-build-plan.md');
+  write(state, { remaining: ['2'] });
+  fs.writeFileSync(plan, '# active plan\n## Waves\n- Wave 1: a.mjs - x\n');
+
+  const ok = await box.preflight({ flags: '--audit --live=http://localhost:3000' });
+  assert.deepEqual(ok.errors, []);
+  assert.equal(ok.saved.stashed, null, '--audit must not stash active build state');
+  assert.ok(fs.existsSync(state) && fs.existsSync(plan));
+
+  const okHttps = await box.preflight({ flags: '--audit=ui,security --live=https://example.com:8443/app' });
+  assert.deepEqual(okHttps.errors, []);
+
+  for (const badFlags of [
+    '--audit --review',
+    '--audit --audit-only',
+    '--audit --commit',
+    '--audit --plan-only',
+    '--audit --resume',
+    '--audit --no-audit',
+    '--audit=',
+    '--audit=correctness,notalens',
+    '--live=http://localhost:3000',
+    '--audit --live',
+    '--audit --live=file:///etc/passwd',
+    '--audit --live=javascript:alert(1)',
+    '--audit --live=data:text/html,hi',
+  ]) {
+    const res = await box.preflight({ flags: badFlags });
+    assert.ok(res.errors.length > 0, `expected error for "${badFlags}"`);
+    assert.equal(res.saved.stashed, null, `invalid flags "${badFlags}" must not stash active run`);
+    assert.ok(fs.existsSync(state) && fs.existsSync(plan), `invalid flags "${badFlags}" left state/plan intact`);
+  }
+
+  const cliErr = box.cli('preflight', '--json', '--flags', '--audit --commit', '--cwd', box.dir);
+  assert.equal(cliErr.status, 2);
+  assert.ok(JSON.parse(cliErr.stdout).errors.length > 0);
 });
