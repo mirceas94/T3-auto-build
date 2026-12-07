@@ -4,9 +4,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export const PROVIDERS = ['claude', 'codex', 'antigravity'];
+export const PROVIDER_DISPLAY = Object.freeze({ claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' });
 export const POOLS = ['standard', 'fable', 'astra', 'third-party-claude'];
 export const SCARCE_POOL = { claude: 'fable', codex: 'astra', antigravity: 'third-party-claude' };
 export const CATALOG_OVERRIDES_FILE = 'catalog.overrides.json';
+export const BAND_SLOTS = Object.freeze(['triage', 'planner', 'builderA', 'builderB', 'tester', 'auditor']);
+export const EFFORT_ROLES = Object.freeze(['*', 'triage', 'planner', 'builder', 'tester', 'auditor']);
+export const EFFORT_VALUES = Object.freeze(['low', 'medium', 'high']);
 
 /** Always blocked: config can add to this list, never shrink it. */
 export const RETIRED_MODELS = Object.freeze([
@@ -85,6 +89,14 @@ const isPlain = (v) => typeof v === 'string' && !/[\p{Cc}]/u.test(v);
 const isName = (v) => isPlain(v) && comparable(v) !== '';
 const quote = (v) => String(JSON.stringify(v)).slice(0, 80);
 
+const RESERVED_KEYS = ['__proto__', 'constructor', 'prototype'];
+const isBands = (v) => isObject(v)
+  && Object.keys(v).every((key) => !RESERVED_KEYS.includes(key) && BAND_SLOTS.includes(key))
+  && Object.values(v).every((val) => val === null || (Number.isInteger(val) && val >= 0 && val <= 3));
+const isEffort = (v) => isObject(v)
+  && Object.keys(v).every((key) => !RESERVED_KEYS.includes(key) && EFFORT_ROLES.includes(key))
+  && Object.values(v).every((val) => EFFORT_VALUES.includes(val));
+
 const OVERRIDE_KEYS = ['models', 'retiredModels', 'aliases'];
 const MODEL_FIELDS = {
   provider: (v) => PROVIDERS.includes(v),
@@ -94,8 +106,46 @@ const MODEL_FIELDS = {
   family: isPlain,
   version: isPlain,
   crossHosted: (v) => typeof v === 'boolean',
+  bands: isBands,
+  effort: isEffort,
 };
-const RESERVED_KEYS = ['__proto__', 'constructor', 'prototype'];
+
+/** Normalized model entry derived from a validated catalog.overrides.json `models` item, inheriting built-in/existing metadata when omitted. */
+export function normalizeOverrideModel(entry, existing = null) {
+  const model = entry.model.trim();
+  const builtin = MODELS[BUILTIN_BY_KEY.get(comparable(model))] ?? null;
+  const native = builtin?.provider ?? inferProvider(model);
+  const crossHosted = entry.crossHosted === true || Boolean(native && native !== entry.provider) || Boolean(existing?.crossHosted);
+  const sameNativeBuiltin = builtin && builtin.provider === entry.provider ? builtin : null;
+  const pool = entry.pool
+    ?? existing?.pool
+    ?? (crossHosted ? (SCARCE_POOL[entry.provider] ?? 'standard') : sameNativeBuiltin?.pool)
+    ?? 'standard';
+  const scarceQuota = entry.scarceQuota !== undefined
+    ? entry.scarceQuota
+    : existing?.scarceQuota !== undefined
+      ? (existing.scarceQuota || pool !== 'standard' || crossHosted)
+      : sameNativeBuiltin !== null
+        ? (sameNativeBuiltin.scarceQuota || pool !== 'standard')
+        : (pool !== 'standard' || crossHosted);
+  const bands = entry.bands
+    ? (existing?.bands ? { ...existing.bands, ...entry.bands } : { ...entry.bands })
+    : (existing?.bands ? { ...existing.bands } : undefined);
+  const effort = entry.effort
+    ? (existing?.effort ? { ...existing.effort, ...entry.effort } : { ...entry.effort })
+    : (existing?.effort ? { ...existing.effort } : undefined);
+  return {
+    provider: entry.provider,
+    model,
+    pool,
+    scarceQuota,
+    family: entry.family ?? existing?.family ?? builtin?.family ?? normalizeName(model),
+    version: entry.version ?? existing?.version ?? builtin?.version ?? '1',
+    ...(crossHosted ? { crossHosted: true } : {}),
+    ...(bands ? { bands } : {}),
+    ...(effort ? { effort } : {}),
+  };
+}
 
 function modelErrors(entry, retired) {
   if (!isObject(entry) || !Object.hasOwn(entry, 'provider') || !Object.hasOwn(entry, 'model')) {
@@ -184,10 +234,19 @@ export function validateCatalogOverrides(raw) {
   return errors.length ? reject(errors) : { valid: true, overrides: { ...raw }, errors };
 }
 
-/** Validated <configDir>/catalog.overrides.json; a missing or blank file is valid and empty. Never throws. */
+/** Validated <configDir>/catalog.overrides.json; a missing or blank file is valid and empty. Refuses symlinks. Never throws. */
 export function loadCatalogOverrides(configDir) {
+  const file = path.join(configDir, CATALOG_OVERRIDES_FILE);
   try {
-    const text = fs.readFileSync(path.join(configDir, CATALOG_OVERRIDES_FILE), 'utf8').replace(/^﻿/, '');
+    const stat = fs.lstatSync(file);
+    if (stat.isSymbolicLink() || !stat.isFile()) {
+      return { valid: false, overrides: {}, errors: [`${CATALOG_OVERRIDES_FILE} is a symlink or not a regular file`] };
+    }
+    const dirReal = fs.realpathSync(configDir);
+    if (fs.realpathSync(file) !== path.join(dirReal, CATALOG_OVERRIDES_FILE)) {
+      return { valid: false, overrides: {}, errors: [`${CATALOG_OVERRIDES_FILE} resolves outside config dir`] };
+    }
+    const text = fs.readFileSync(file, 'utf8').replace(/^﻿/, '');
     if (text.trim()) return validateCatalogOverrides(JSON.parse(text));
   } catch (error) {
     if (error.code !== 'ENOENT') {

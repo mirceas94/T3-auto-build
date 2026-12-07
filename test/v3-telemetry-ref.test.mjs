@@ -108,7 +108,7 @@ test('getReference renders every topic with this installation\'s paths and model
   const base = configDir.replace(/\\/g, '/');
   const text = Object.fromEntries(REF_TOPICS.map((topic) => [topic, getReference(topic, { configDir })]));
   assert.match(text.flags, /^## Inline flags/);
-  for (const flag of ['--fast', '--resume', '--commit', '--codex-only']) assert.ok(text.flags.includes(flag), flag);
+  for (const flag of ['--fast', '--review', '--audit-only', '--audit', '--resume', '--commit', '--codex-only']) assert.ok(text.flags.includes(flag), flag);
   assert.match(text.cooldowns, /^## Cooldowns/);
   assert.ok(text.cooldowns.includes(`${base}/auto-build-cooldowns.json`));
   assert.match(text.cooldowns, /codex:gpt-6-astra \[astra\]/);
@@ -117,17 +117,20 @@ test('getReference renders every topic with this installation\'s paths and model
   assert.match(text.state, /^## Run state/);
   assert.ok(text.state.includes(`${base}/${LEDGER_FILE}`));
   assert.match(text.rules, /## Output format/);
-  for (const marker of ['Delegates (all roles):', 'Builder:', 'Fixer:', 'Status: DONE|DONE_WITH_CONCERNS|BLOCKED|NEEDS_CONTEXT', 'Scoped re-audit', 'Tester:', 'Auditor (<=15 lines):', 'Parent (mid-run):', 'Parent (Step 7 report):', 'Step | Provider | Model | Effort | Notes', 'Handoff Packet order:', 'Decided: <choice> (why)', 'Auditor packet: evidence only', 'Builder: build only the task and the contract', 'Model used: <model id>', 'claude, codex or agy', 'Model check: the Model Trace records the dispatched model id']) {
+  for (const marker of ['Delegates (all roles):', 'Builder:', 'Fixer:', 'Status: DONE|DONE_WITH_CONCERNS|BLOCKED|NEEDS_CONTEXT', 'Scoped re-audit', 'Tester:', 'Auditor (<=15 lines):', 'Parent (mid-run):', 'Parent (Step 7 report):', 'DONE|STOPPED|PLAN ONLY|DRY RUN|REVIEW|AUDIT', 'bare --review', 'Step | Provider | Model | Effort | Notes', 'Handoff Packet order:', 'Decided: <choice> (why)', 'Auditor packet: evidence only', 'Builder: build only the task and the contract', 'Model used: <model id>', 'claude, codex or agy', 'Model check: the Model Trace records the dispatched model id']) {
     assert.ok(text.rules.includes(marker), marker);
   }
+  assert.match(text.audit, /^## Whole-project audit/);
+  assert.ok(text.audit.includes('audit-scope'));
+  assert.ok(text.audit.includes('audit-report'));
   assert.ok(text.all.includes(`Config: \`${base}/auto-build.config.json\``));
-  for (const topic of ['flags', 'cooldowns', 'state', 'rules']) assert.ok(text.all.includes(text[topic]), topic);
+  for (const topic of ['flags', 'cooldowns', 'state', 'rules', 'audit']) assert.ok(text.all.includes(text[topic]), topic);
 });
 
 test('an unknown ref topic is a usage error', (t) => {
   const box = sandbox(t);
   for (const topic of ['nope', undefined, 'FLAGS', '__proto__']) {
-    assert.throws(() => getReference(topic, { configDir: box.target }), usage(/unknown ref topic.*flags, cooldowns, state, rules, all/));
+    assert.throws(() => getReference(topic, { configDir: box.target }), usage(/unknown ref topic.*flags, cooldowns, state, rules, audit, all/));
   }
 });
 

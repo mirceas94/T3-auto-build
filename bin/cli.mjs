@@ -3,8 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { HEAVY_MODELS } from '../lib/detect.mjs';
 import { doctor } from '../lib/doctor.mjs';
+import { computeAuditScope, formatAuditScope } from '../lib/audit-scope.mjs';
+import { formatAuditReport, renderAuditReport } from '../lib/audit-report.mjs';
+import { checkDiff, checkPlan, formatCheckDiff, formatCheckPlan } from '../lib/check-run.mjs';
 import { applyDrift, checkModels, markAvailability, readAvailabilityFile } from '../lib/discover.mjs';
-import { PRESETS, install, syncConfig, uninstall, upgrade, wantsAuto } from '../lib/install.mjs';
+import { FINISH_STATUSES, finishRun, formatFinish } from '../lib/finish.mjs';
+import { PRESETS, completeConfig, install, syncConfig, uninstall, upgrade, wantsAuto } from '../lib/install.mjs';
+import { activeOverrides } from '../lib/install/write.mjs';
 import { MODULES, readManifest } from '../lib/manifest.mjs';
 import { parseSkillTargets } from '../lib/mirrors.mjs';
 import { CliError, PACKAGE_VERSION, resolveTarget } from '../lib/paths.mjs';
@@ -14,6 +19,10 @@ import { formatPreflight, runPreflight } from '../lib/preflight.mjs';
 import { confirmYes, initPrompts, parseChoice, parsePercent, parseTierSpec, TIER_FLAGS } from '../lib/prompt.mjs';
 import { QUOTA_WINDOWS, quotaCheck, quotaClear, quotaSet, quotaStatus } from '../lib/quota.mjs';
 import { REF_TOPICS, getReference } from '../lib/ref.mjs';
+import {
+  cleanRuns, clearLessons, formatLessonsClear, formatLessonsList, formatRunShow, formatRunsClean, formatRunsList,
+  listLessons, listRuns, showRun,
+} from '../lib/runs.mjs';
 import { formatStats, recordTrace, summarizeStats } from '../lib/telemetry.mjs';
 import { AVAILABILITY_FILE, CONFIG_FILE, loadConfig, parseJson, readAvailability, readJson } from '../hooks/_shared.mjs';
 
@@ -31,6 +40,13 @@ Commands:
   quota clear [subject] [--keep-pools]  remove locks of a provider/model (or --all)
   quota check [subject]        read remaining quota of a provider or provider:model
   preflight                    check models, then print locks, ladders, baseline and resume state
+  check-plan                   validate .claude/auto-build-plan.md (line cap, headings, wave disjointness)
+  check-diff                   verify git status changes stay within --owned paths and baseline
+  audit-scope                  detect project lenses, auditor groups, coverage partitions, and conventions
+  audit-report                 validate/promote .claude/auto-build-audit.next.json and render delta report
+  finish                       Step 7 bookkeeping: record traces, append lessons, clean DONE run files
+  runs [list|show <id>|clean]  inspect or prune .claude/auto-build-saved/ runs (default: list)
+  lessons [list|clear]         inspect or clear .claude/auto-build-lessons.md (default: list)
   ref <topic>                  print reference text: ${REF_TOPICS.join(' | ')}
   trace record [json]          append one step to the run ledger (JSON or field flags)
   stats                        summarize the run ledger
@@ -96,6 +112,41 @@ preflight only:
   --refresh                    ignore the probe cache TTL
   --json                       print machine-readable results
 
+check-plan only:
+  --cwd <dir>                  project dir (default: current dir)
+  --level <L2|L3>              line-cap tier (default L2: 40 lines; L3: 60 lines)
+  --json                       print machine-readable results
+
+check-diff only:
+  --cwd <dir>                  project dir (default: current dir)
+  --owned <paths>              repeatable or comma-separated owned relative paths (required)
+  --baseline <file|json>       baseline status lines JSON/file from preflight
+  --json                       print machine-readable results
+
+audit-scope only:
+  --cwd <dir>                  project dir (default: current dir)
+  --path <rel>                 restrict audit scope to a relative subdirectory inside cwd
+  --lenses <csv>               override lens detection (comma-separated lens ids)
+  --budget                     cap at 3 auditor groups and 30 files / 3,000 lines per group
+  --json                       print machine-readable results
+
+audit-report only:
+  --cwd <dir>                  project dir (default: current dir)
+  --json                       print machine-readable results
+
+finish only:
+  --status <state>             ${FINISH_STATUSES.join(' | ')}
+  --cwd <dir>                  project dir (default: current dir)
+  --level <L0|L1|L2|L3>        complexity level
+  --shape <A|B>                work shape
+  --trace <json>               JSON array of step trace entries to record
+  --lesson <text>              repeatable (max 2 recorded); use --lesson=<text> if text starts with --
+  --json                       print machine-readable results
+
+runs / lessons only:
+  --cwd <dir>                  project dir (default: current dir)
+  --json                       print machine-readable results
+
 trace record only (instead of a JSON argument):
   --step <name>                step name; "run" counts one run in stats
   --model <model>              model that ran the step
@@ -124,20 +175,32 @@ Examples:
   t3-auto-build quota set antigravity:claude-opus-5-5 --pool third-party-claude
   Overflow to cross-hosted models requires an explicit provider, e.g. antigravity:claude-opus-5-5.`;
 
-const VALUE_FLAGS = ['target', 'preset', 'modules', 'compaction', 'tiers', 'providers', 'until', 'reason', 'parent', 'claude-tier', 'codex-tier', 'antigravity-tier', 'ttl', 'pool', 'skill-targets', 'flags', 'cwd', 'days', 'step', 'model', 'provider', 'outcome', 'level', 'shape', 'effort', 'duration'];
-const SWITCHES = ['yes', 'force', 'help', 'version', 'probe', 'dry-run', 'all', 'keep-pools', 'auto', 'refresh', 'probe-scarce', 'recheck-locks', 'apply', 'json', 'allow-usage-credits', 'allow-fast-modes', 'verified-org', 'fix', 'on-error', 'claude-usage', 'reset-ladders', ...QUOTA_WINDOWS];
+const VALUE_FLAGS = ['target', 'preset', 'modules', 'compaction', 'tiers', 'providers', 'until', 'reason', 'parent', 'claude-tier', 'codex-tier', 'antigravity-tier', 'ttl', 'pool', 'skill-targets', 'flags', 'cwd', 'days', 'step', 'model', 'provider', 'outcome', 'level', 'shape', 'effort', 'duration', 'status', 'trace', 'baseline', 'path', 'lenses'];
+const MULTI_VALUE_FLAGS = ['lesson', 'owned'];
+const SWITCHES = ['yes', 'force', 'help', 'version', 'probe', 'dry-run', 'all', 'keep-pools', 'auto', 'refresh', 'probe-scarce', 'recheck-locks', 'apply', 'json', 'budget', 'allow-usage-credits', 'allow-fast-modes', 'verified-org', 'fix', 'on-error', 'claude-usage', 'reset-ladders', ...QUOTA_WINDOWS];
 const TRACE_FLAGS = ['step', 'model', 'provider', 'outcome', 'level', 'shape', 'effort', 'duration'];
 const COMMAND_FLAGS = {
   init: ['preset', 'modules', 'compaction', 'tiers', 'probe', 'yes', 'force', ...Object.values(TIER_FLAGS).map((f) => f.slice(2)), 'parent', 'allow-usage-credits', 'allow-fast-modes', 'verified-org', 'skill-targets', 'reset-ladders'],
   upgrade: ['yes'], doctor: ['fix', 'yes', 'cwd'], uninstall: [],
-  preflight: ['json', 'flags', 'cwd', 'refresh'], ref: [], 'trace record': TRACE_FLAGS, stats: ['days', 'json'],
+  preflight: ['json', 'flags', 'cwd', 'refresh'],
+  'check-plan': ['cwd', 'level', 'json'],
+  'check-diff': ['cwd', 'owned', 'baseline', 'json'],
+  'audit-scope': ['cwd', 'path', 'lenses', 'budget', 'json'],
+  'audit-report': ['cwd', 'json'],
+  finish: ['status', 'cwd', 'level', 'shape', 'trace', 'lesson', 'json'],
+  'runs list': ['cwd', 'json'],
+  'runs show': ['cwd', 'json'],
+  'runs clean': ['cwd', 'json'],
+  'lessons list': ['cwd', 'json'],
+  'lessons clear': ['cwd', 'json'],
+  ref: [], 'trace record': TRACE_FLAGS, stats: ['days', 'json'],
   'check-models': ['refresh', 'probe-scarce', 'recheck-locks', 'json'],
   'sync-models': ['dry-run', 'providers', 'yes', 'auto', 'force', 'refresh', 'probe-scarce', 'apply'],
   'availability mark': ['ttl', 'reason'], 'availability status': [],
   'quota set': [...QUOTA_WINDOWS, 'until', 'reason', 'pool'],
   'quota status': [], 'quota clear': ['all', 'keep-pools'], 'quota check': ['refresh', 'on-error', 'claude-usage', 'json'],
 };
-const ARGUMENTS = { upgrade: [0, 0], 'availability mark': [2, 2], 'quota set': [1, 1], 'quota clear': [0, 1], 'quota check': [0, 1], ref: [1, 1], 'trace record': [0, 1] };
+const ARGUMENTS = { upgrade: [0, 0], 'availability mark': [2, 2], 'quota set': [1, 1], 'quota clear': [0, 1], 'quota check': [0, 1], 'runs show': [1, 1], ref: [1, 1], 'trace record': [0, 1] };
 
 function parseArgs(argv) {
   const flags = {};
@@ -147,7 +210,12 @@ function parseArgs(argv) {
     if (!argument.startsWith('-')) { positional.push(argument); continue; }
     const [, name, inline] = argument.match(/^--([^=]+)(?:=(.*))?$/s) ?? [];
     if (SWITCHES.includes(name) && inline === undefined) flags[name] = true;
-    else if (VALUE_FLAGS.includes(name)) {
+    else if (MULTI_VALUE_FLAGS.includes(name)) {
+      const value = inline ?? argv[(i += 1)];
+      const missing = inline !== undefined ? !value : (!value || value.startsWith('--'));
+      if (missing) throw new CliError(`--${name} needs a value`, 2);
+      (flags[name] ??= []).push(value);
+    } else if (VALUE_FLAGS.includes(name)) {
       const value = inline ?? argv[(i += 1)];
       // --flags carries other flags as its text, so it may start with "--" or be empty.
       const missing = name === 'flags' ? value === undefined : !value || (inline === undefined && value.startsWith('--'));
@@ -234,7 +302,9 @@ async function init(target, flags) {
 }
 
 async function check(target, flags) {
-  const config = rawConfig(target);
+  const raw = rawConfig(target);
+  const overrides = activeOverrides(target, raw);
+  const config = Object.keys(overrides).length ? completeConfig(raw, overrides) : raw;
   const result = await checkModels({
     configDir: target, config, refresh: flags.refresh, probeScarce: flags['probe-scarce'], recheckLocks: flags['recheck-locks'],
   });
@@ -295,6 +365,73 @@ function projectDir(value) {
 async function preflight(target, flags) {
   const result = await runPreflight({ configDir: target, cwd: projectDir(flags.cwd), flags: flags.flags, refresh: flags.refresh });
   console.log(flags.json ? JSON.stringify(result, null, 2) : formatPreflight(result));
+  if (result.errors?.length) process.exitCode = 2;
+}
+
+function finish(target, flags) {
+  const result = finishRun({
+    configDir: target,
+    cwd: projectDir(flags.cwd),
+    status: flags.status,
+    level: flags.level,
+    shape: flags.shape,
+    trace: flags.trace,
+    lessons: flags.lesson ?? [],
+  });
+  console.log(flags.json ? JSON.stringify(result, null, 2) : formatFinish(result));
+}
+
+function checkPlanCmd(flags) {
+  const result = checkPlan({ cwd: projectDir(flags.cwd), level: flags.level });
+  console.log(flags.json ? JSON.stringify(result, null, 2) : formatCheckPlan(result));
+  if (!result.ok) process.exitCode = 1;
+}
+
+function checkDiffCmd(flags) {
+  const result = checkDiff({ cwd: projectDir(flags.cwd), owned: flags.owned, baseline: flags.baseline });
+  console.log(flags.json ? JSON.stringify(result, null, 2) : formatCheckDiff(result));
+  if (!result.ok) process.exitCode = 1;
+}
+
+function auditScopeCmd(flags) {
+  const result = computeAuditScope({
+    cwd: projectDir(flags.cwd),
+    path: flags.path,
+    lenses: flags.lenses,
+    budget: Boolean(flags.budget),
+  });
+  console.log(flags.json ? JSON.stringify(result, null, 2) : formatAuditScope(result));
+}
+
+function auditReportCmd(flags) {
+  const result = renderAuditReport({ cwd: projectDir(flags.cwd) });
+  console.log(flags.json ? JSON.stringify(result, null, 2) : formatAuditReport(result));
+  if (!result.ok) process.exitCode = 1;
+}
+
+function runsCmd(action, args, flags) {
+  const cwd = projectDir(flags.cwd);
+  if (action === 'list') {
+    const result = listRuns({ cwd });
+    console.log(flags.json ? JSON.stringify(result, null, 2) : formatRunsList(result));
+  } else if (action === 'show') {
+    const result = showRun({ cwd, id: args[0] });
+    console.log(flags.json ? JSON.stringify(result, null, 2) : formatRunShow(result));
+  } else {
+    const result = cleanRuns({ cwd });
+    console.log(flags.json ? JSON.stringify(result, null, 2) : formatRunsClean(result));
+  }
+}
+
+function lessonsCmd(action, flags) {
+  const cwd = projectDir(flags.cwd);
+  if (action === 'list') {
+    const result = listLessons({ cwd });
+    console.log(flags.json ? JSON.stringify(result, null, 2) : formatLessonsList(result));
+  } else {
+    const result = clearLessons({ cwd });
+    console.log(flags.json ? JSON.stringify(result, null, 2) : formatLessonsClear(result));
+  }
 }
 
 const wholeNumber = (text) => (/^\d+$/.test(text) ? Number(text) : NaN);
@@ -325,7 +462,12 @@ async function main(argv) {
   if (flags.help) return console.log(USAGE);
   if (flags.version) return console.log(PACKAGE_VERSION);
   const [first, ...rest] = positional;
-  const command = ['quota', 'availability', 'trace'].includes(first) ? `${first} ${rest.shift()}` : first;
+  let command = first;
+  if (['quota', 'availability', 'trace'].includes(first)) {
+    command = `${first} ${rest.shift()}`;
+  } else if (first === 'runs' || first === 'lessons') {
+    command = `${first} ${rest.length ? rest.shift() : 'list'}`;
+  }
   const [min, max] = ARGUMENTS[command] ?? [0, 0];
   if (!Object.hasOwn(COMMAND_FLAGS, command) || rest.length < min || rest.length > max) throw new CliError(USAGE, 2);
   const stray = Object.keys(flags).find((name) => name !== 'target' && !COMMAND_FLAGS[command].includes(name));
@@ -336,6 +478,13 @@ async function main(argv) {
   else if (command === 'upgrade') await upgrade(target);
   else if (command === 'doctor') process.exitCode = await doctor(target, { fix: flags.fix, yes: flags.yes, cwd: projectDir(flags.cwd) });
   else if (command === 'preflight') await preflight(target, flags);
+  else if (command === 'check-plan') checkPlanCmd(flags);
+  else if (command === 'check-diff') checkDiffCmd(flags);
+  else if (command === 'audit-scope') auditScopeCmd(flags);
+  else if (command === 'audit-report') auditReportCmd(flags);
+  else if (command === 'finish') finish(target, flags);
+  else if (command.startsWith('runs ')) runsCmd(command.slice('runs '.length), rest, flags);
+  else if (command.startsWith('lessons ')) lessonsCmd(command.slice('lessons '.length), flags);
   else if (command === 'ref') console.log(getReference(rest[0], { configDir: target }));
   else if (command === 'trace record') trace(target, rest[0], flags);
   else if (command === 'stats') stats(target, flags);

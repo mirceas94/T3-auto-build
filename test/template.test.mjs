@@ -39,7 +39,7 @@ test('rendered SKILL.md for the default install stays within 8192 bytes', () => 
 });
 
 const FLAGS = [
-  'fast', 'strict', 'plan-only', 'dry-run', 'audit-only', 'resume', 'commit', 'no-audit', 'no-tests', 'budget',
+  'fast', 'strict', 'plan-only', 'dry-run', 'review', 'audit-only', 'audit', 'resume', 'commit', 'no-audit', 'no-tests', 'budget',
   'reset-cooldowns', 'claude-only', 'codex-only', 'antigravity-only',
 ];
 
@@ -122,4 +122,20 @@ test('every tier combination renders within 8192 bytes', () => {
     const size = Buffer.byteLength(renderSkill(template, config, dir), 'utf8');
     assert.ok(size <= 8192, `${c}/${x}/${a}: ${size} bytes`);
   }
+});
+
+test('rendered SKILL.md stays within 8192 bytes with catalog override models active', () => {
+  const dir = path.join(os.homedir(), '.claude');
+  const overrides = {
+    models: [
+      { provider: 'codex', model: 'gpt-7-nova', bands: { builderA: 3, builderB: 3, auditor: 3 }, effort: { builder: 'high' } },
+      { provider: 'claude', model: 'claude-nova-6-0', bands: { builderA: 3, planner: 3 } },
+      { provider: 'antigravity', model: 'gemini-5-pro', bands: { auditor: 3, planner: 3 } },
+    ],
+  };
+  const config = toConfig(resolveTiers({ claude: 'ultra', codex: 'pro-500', antigravity: 'ultra-20x' }), { preset: 'custom', overrides });
+  const rendered = renderSkill(template, config, dir);
+  const size = Buffer.byteLength(rendered, 'utf8');
+  assert.ok(rendered.includes('gpt-7-nova'));
+  assert.ok(size <= 8192, `${size} bytes`);
 });

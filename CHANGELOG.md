@@ -6,28 +6,52 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-Planned for **3.2.0**:
+## [3.2.0] - 2026-12-08
+
+Version **3.2.0** introduces a **read-only whole-project audit (`$auto-build --audit`)**, renames diff-fixing mode to **`--review`**, makes custom models in **`catalog.overrides.json`** work end-to-end, and turns plan checks, diff checks, saved runs, lessons, and Step 7 bookkeeping into fast CLI commands.
+
+### Highlights
+
+- **Audit a whole project without touching your code (`$auto-build --audit`):** automatically picks only the lenses that fit your repo (e.g., no UI checks on a library), runs your tests/linter first, verifies every `Bug`/`Risk` finding with a second model, and writes a concise `.claude/auto-build-audit.md` report that tracks `New`, `Open`, and `Fixed` issues across runs. Pass `--live=http://localhost:3000` to also check a running web app, or follow up with `$auto-build fix audit findings 1,3`.
+- **Clearer naming (`--review` vs `--audit`):** diff review-and-fix mode is now `$auto-build --review` (editing your uncommitted diff to fix issues), freeing `--audit` for the read-only whole-project audit. `--audit-only` still works as a deprecated alias.
+- **Add or tune models without waiting for a release (`catalog.overrides.json`):** custom `models` entries (including optional per-role capability `bands` and `effort`) now apply everywhere—hooks, ladders, `preflight`, `sync-models`, `SKILL.md`, and `doctor --fix`.
+- **More reliable orchestration & local inspection:** new deterministic CLI commands (`check-plan`, `check-diff`, `finish`, `runs`, `lessons`) replace fragile manual bookkeeping and make it easy to inspect or clean up saved runs and lessons.
 
 ### Added
 
-- **Read-only project audit (`--audit` & `t3-auto-build audit-scope`):** project-aware, read-only audit mode (`--audit[=<lens,...>] [path]`) using `correctness`, `security`, `tests`, plus detected `ui`, `cli`, `api`, and `performance` lenses across provider-diverse auditors, writing `.claude/auto-build-audit.md` and enforced read-only via `check-diff`. Includes `t3-auto-build ref audit` and follow-up support (`$auto-build fix audit findings <ids>`).
-- **Atomic Step 7 CLI (`t3-auto-build finish`):** single command to record step + run ledger traces (honoring `telemetry.enabled`), append up to 2 symlink-safe `.claude/auto-build-lessons.md` bullets (trimmed to the newest 20 and kept git-excluded), and clean up state/plan files on `--status DONE`.
-- **Deterministic plan & diff guards (`check-plan`, `check-diff`):** `t3-auto-build check-plan` validates `.claude/auto-build-plan.md` line caps, required headings, and parallel wave file disjointness; `t3-auto-build check-diff` checks `git status` against baseline and `--owned` paths for Step 3.5 Diff Guard.
-- **Full `catalog.overrides.json` `models` support:** applies validated `overrides.models` entries (with optional `bands` and `effort` maps) end-to-end across `loadConfig()`, `lib/plans.mjs` ladders, `auto-build-runtime.json`, and `SKILL.md` rendering; `doctor` warns when `catalog.overrides.json` drifts from rendered outputs (`doctor --fix` re-syncs).
-- **Saved runs & lessons CLI (`runs`, `lessons`):** `t3-auto-build runs [list|show <id>|clean]` and `t3-auto-build lessons [list|clear]` for symlink-safe inspection and cleanup.
-- **Additional `PostToolUse` formatters (`hooks/post-tool-use.mjs`):** adds `.rs` (`rustfmt`) and `.sh` (`shfmt -w`), resolved strictly from global `PATH`.
+- **Read-only project audit (`$auto-build --audit`):**
+  - Run `$auto-build --audit`, scope to a folder (`$auto-build --audit packages/web`), pick specific lenses (`$auto-build --audit=security,api`), or inspect an already-running app (`--live=http://localhost:3000`).
+  - Never edits project files (verified automatically by `check-diff`) and never stashes an active unfinished build.
+  - **`t3-auto-build audit-scope`:** detects up to 12 project-aware lenses (`correctness`, `security`, `tests`, `maintainability`, plus detected `ui`, `cli`, `api`, `performance`, `deps` offline-only, `data`, `docs`, `ops`), splits work into up to 6 auditor groups (3 under `--budget`), and ranks files by hotspot score.
+  - **`t3-auto-build audit-report`:** validates and atomically promotes `.claude/auto-build-audit.next.json` into `.claude/auto-build-audit.json` / `.prev.json`, matches findings across moved lines via SHA-256 fingerprints, and renders a 100-line-max `.claude/auto-build-audit.md` delta report.
+  - **`t3-auto-build ref audit`:** full reference for the `--audit` pipeline, lenses, verification rules, and follow-up fixes.
+- **Full `catalog.overrides.json` `models` support:**
+  - Add new models or override `bands` and `effort` for existing models in `<config dir>/catalog.overrides.json`; omitted `pool`, `scarceQuota`, `family`, and `version` fields inherit safely from built-in/existing models.
+  - Applied consistently across hooks, ladders, `preflight`, `init`, `check-models`, `sync-models`, and `SKILL.md` rendering.
+  - `doctor` warns when `catalog.overrides.json` drifts from `auto-build-runtime.json` or `SKILL.md`, and `doctor --fix --yes` re-syncs them.
+- **Deterministic lifecycle commands:**
+  - **`t3-auto-build finish`:** single Step 7 command to record step + `run` telemetry traces, append up to 2 lessons (kept to the newest 20 and git-excluded), and clean up state/plan files on `--status DONE`.
+  - **`t3-auto-build check-plan`:** validates `.claude/auto-build-plan.md` line caps, required headings, and parallel wave file disjointness.
+  - **`t3-auto-build check-diff`:** checks `git status` (expanding untracked directories, non-ASCII paths, renames, and type changes) against preflight's baseline and `--owned` paths.
+  - **`t3-auto-build runs` & `t3-auto-build lessons`:** inspect, show, or clean `.claude/auto-build-saved/` runs and `.claude/auto-build-lessons.md` (omitting the subcommand defaults to `list`).
+- **Rust and shell auto-formatting:** `PostToolUse` now also formats `.rs` files with `rustfmt` and `.sh` files with `shfmt -w` when installed on your global `PATH`.
 
 ### Changed
 
-- **Renamed diff review flag (`--review`):** `--review` replaces `--audit-only` as the primary flag for reviewing and fixing the uncommitted diff (freeing `--audit` for the read-only whole-project audit).
+- **Renamed `--audit-only` to `--review`:** use `$auto-build --review` to test, audit, and fix your uncommitted diff.
+- **Stricter `preflight` flag checks:** `preflight` now returns normalized `flags` and `errors`, exiting with code `2` on invalid or conflicting flag combinations (such as `--audit --commit` or a non-`http(s)://` `--live` URL) without stashing active run files.
 
 ### Deprecated
 
-- **`--audit-only` & `finish --status AUDIT_ONLY`:** kept as deprecated aliases that normalize to `--review` / `REVIEW` with a `preflight` warning through 3.x (planned for removal in 4.0.0).
+- **`--audit-only` and `finish --status AUDIT_ONLY`:** still accepted and automatically mapped to `--review` / `REVIEW` with a deprecation warning through 3.x (planned for removal in 4.0.0).
 
 ### Security
 
-- **Untrusted repository boundary:** `audit-scope` reads manifests as text only without executing repo scripts or following symlinks out of `cwd`, and `PostToolUse` never runs project-local `node_modules/.bin` binaries.
+- **Untrusted repository & URL boundaries:** `audit-scope` reads manifests as text only without running repo scripts or following symlinks outside the scope; `--live=<url>` accepts only `http://` or `https://` URLs; `catalog.overrides.json`, `finish`, `runs`, `lessons`, and `audit-report` refuse symlink escapes and use locked/atomic writes; `PostToolUse` formatters only run from global `PATH` (never `node_modules/.bin`).
+
+### Updating from 3.1.x
+
+Run `npx t3-auto-build@3.2.0 init --yes` (or `npm install -g t3-auto-build@3.2.0 && t3-auto-build init --yes`), then restart T3 Code so updated hooks and `SKILL.md` load. Your existing config, tiers, and ladders are preserved.
 
 ## [3.1.1] - 2026-12-07
 
@@ -345,7 +369,8 @@ See [Migrating from v1](README.md#migrating-from-v1).
 - Hardened the recursive `rm` guard, cooldown handling, the pre-compact state boundary and
   `sync-models --force`.
 
-[unreleased]: https://github.com/mirceas94/T3-auto-build/compare/v3.1.1...HEAD
+[unreleased]: https://github.com/mirceas94/T3-auto-build/compare/v3.2.0...HEAD
+[3.2.0]: https://github.com/mirceas94/T3-auto-build/compare/v3.1.1...v3.2.0
 [3.1.1]: https://github.com/mirceas94/T3-auto-build/compare/v3.1.0...v3.1.1
 [3.1.0]: https://github.com/mirceas94/T3-auto-build/compare/v3.0.2...v3.1.0
 [3.0.2]: https://github.com/mirceas94/T3-auto-build/compare/v3.0.1...v3.0.2

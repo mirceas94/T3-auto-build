@@ -1,8 +1,20 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { CATALOG_OVERRIDES_FILE, RETIRED_MODELS, loadCatalogOverrides, validateCatalogOverrides } from '../hooks/_catalog.mjs';
-import { loadConfig } from '../hooks/_shared.mjs';
-import { sandbox, write } from './helpers.mjs';
+import { RUNTIME_SNAPSHOT_FILE, loadConfig } from '../hooks/_shared.mjs';
+import { completeConfig } from '../lib/install.mjs';
+import { fileHash } from '../lib/manifest.mjs';
+import { bandOf, effortOf, isOverflow, ladderBand, resolveTiers, toConfig } from '../lib/plans.mjs';
+import { runPreflight } from '../lib/preflight.mjs';
+import { renderSkill } from '../lib/render.mjs';
+import { json, read, sandbox, write } from './helpers.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const SKILL_TEMPLATE = fs.readFileSync(path.join(root, 'skills', 'auto-build', 'SKILL.md.tmpl'), 'utf8');
 
 const VALID = {
   models: [
@@ -101,12 +113,197 @@ function load(t, config, overrides) {
   return { config: loaded, stderr: messages.join('') };
 }
 
-test('loadConfig merges retired models and aliases for v3; own modelIds win and models stay out', (t) => {
+test('loadConfig merges retired models, aliases, and valid override models for v3 (skipping banned/retired)', (t) => {
   const { config, stderr } = load(t, { schemaVersion: 3, modelIds: { 'Nova Seven': 'mine' } }, VALID);
   assert.deepEqual(config.retiredModels, [...RETIRED_MODELS, 'old-1', 'older-*']);
   assert.deepEqual(config.modelIds, { 'Nova Seven': 'mine', 'Claude Opus 5.5': 'claude-opus-5-5' });
-  assert.deepEqual(config.models, []);
+  assert.ok(config.models.some((m) => m.provider === 'codex' && m.model === 'gpt-7-nova'));
+  assert.ok(config.models.some((m) => m.provider === 'antigravity' && m.model === 'claude-sonnet-5-5' && m.scarceQuota));
+  assert.ok(config.allowlist.Codex.includes('gpt-7-nova'));
+  assert.ok(config.allowlist.Antigravity.includes('claude-sonnet-5-5'));
   assert.equal(stderr, '');
+
+  const banned = load(t, { schemaVersion: 3, userBannedModels: ['gpt-7-nova'] }, VALID);
+  assert.ok(!banned.config.models.some((m) => m.model === 'gpt-7-nova'));
+  assert.ok(!banned.config.allowlist.Codex.includes('gpt-7-nova'));
+});
+
+test('bands and effort fields are validated and applied purely in lib/plans.mjs', () => {
+  const withMeta = {
+    models: [
+      {
+        provider: 'codex',
+        model: 'gpt-7-nova',
+        bands: { builderA: 3, auditor: 2, triage: null },
+        effort: { builder: 'high', '*': 'medium' },
+      },
+      {
+        provider: 'antigravity',
+        model: 'gemini-5-scarce',
+        pool: 'third-party-claude',
+        scarceQuota: true,
+      },
+    ],
+  };
+  assert.equal(validateCatalogOverrides(withMeta).valid, true);
+  rejected({ models: [{ provider: 'codex', model: 'gpt-7-nova', bands: { builderA: 4 } }] }, /invalid model field "bands"/);
+  rejected({ models: [{ provider: 'codex', model: 'gpt-7-nova', bands: { unknown: 2 } }] }, /invalid model field "bands"/);
+  rejected({ models: [{ provider: 'codex', model: 'gpt-7-nova', effort: { builder: 'max' } }] }, /invalid model field "effort"/);
+  rejected({ models: [{ provider: 'codex', model: 'gpt-7-nova', effort: { unknown: 'high' } }] }, /invalid model field "effort"/);
+
+  assert.equal(bandOf('codex:gpt-7-nova', 'builderA', withMeta), 3);
+  assert.equal(bandOf('codex:gpt-7-nova', 'triage', withMeta), null);
+  assert.equal(bandOf('codex:gpt-7-nova', 'tester', withMeta), 1);
+  assert.equal(ladderBand('codex:gpt-7-nova', 'builderA', withMeta), 3);
+  assert.equal(effortOf('codex:gpt-7-nova', 'builderA', withMeta), 'high');
+  assert.equal(effortOf('codex:gpt-7-nova', 'auditor', withMeta), 'medium');
+  assert.equal(isOverflow('codex:gpt-7-nova', withMeta), false);
+
+  assert.equal(isOverflow('antigravity:gemini-5-scarce', withMeta), true);
+  assert.equal(bandOf('antigravity:gemini-5-scarce', 'triage', withMeta), null);
+  assert.equal(bandOf('antigravity:gemini-5-scarce', 'builderA', withMeta), 1);
+
+  const base = toConfig(resolveTiers({ claude: 'max', codex: 'pro-200', antigravity: 'pro' }), { overrides: withMeta });
+  assert.ok(base.allowlist.Codex.includes('gpt-7-nova'));
+  assert.ok(base.ladders.builderA.includes('gpt-7-nova@high'));
+  assert.ok(!base.ladders.tier1.some((ref) => ref.includes('gpt-7-nova')));
+  assert.ok(!base.ladders.tier1.some((ref) => ref.includes('gemini-5-scarce')));
+  assert.ok(base.ladders.builderA.indexOf('gpt-7-nova@high') < base.ladders.builderA.indexOf('gemini-5-scarce'));
+
+  const rendered = renderSkill(SKILL_TEMPLATE, base, path.join(os.homedir(), '.claude'));
+  assert.ok(rendered.includes('gpt-7-nova'));
+  assert.ok(Buffer.byteLength(rendered, 'utf8') <= 8192, `rendered size ${Buffer.byteLength(rendered, 'utf8')} > 8192`);
+});
+
+test('overrides flow through preflight, init, runtime snapshot overridesHash, and doctor --fix', async (t) => {
+  const box = sandbox(t);
+  const initRes = box.cli('init', '--yes', '--skill-targets', 'none', '--claude-tier', 'pro', '--codex-tier', 'plus');
+  assert.equal(initRes.status, 0, initRes.stderr);
+
+  const snap0 = json(box.path(RUNTIME_SNAPSHOT_FILE));
+  assert.equal(snap0.overridesHash, null);
+
+  const override = {
+    models: [
+      { provider: 'codex', model: 'gpt-7-nova', bands: { builderA: 3, auditor: 3 }, effort: { builder: 'high' } },
+    ],
+  };
+  write(box.path(CATALOG_OVERRIDES_FILE), override);
+  write(box.path('auto-build-availability.json'), {
+    schemaVersion: 1, checkedAt: new Date().toISOString(), ttlMs: 3_600_000, models: {},
+  });
+
+  const pf = await runPreflight({ configDir: box.target, cwd: box.dir });
+  assert.ok(pf.ladders.builderA.includes('gpt-7-nova@high'));
+
+  const docWarn = box.cli('doctor', '--cwd', box.dir);
+  assert.equal(docWarn.status, 0, docWarn.stdout + docWarn.stderr);
+  assert.match(docWarn.stdout, /catalog\.overrides\.json differs from auto-build-runtime\.json \(overridesHash\)/);
+  assert.match(docWarn.stdout, /SKILL\.md is out of sync with catalog\.overrides\.json/);
+
+  const docFix = box.cli('doctor', '--fix', '--yes', '--cwd', box.dir);
+  assert.equal(docFix.status, 0, docFix.stdout + docFix.stderr);
+  const snap1 = json(box.path(RUNTIME_SNAPSHOT_FILE));
+  assert.equal(snap1.overridesHash, fileHash(box.path(CATALOG_OVERRIDES_FILE)));
+  assert.ok(snap1.allowlistKeys.includes('codex:gpt-7-nova'));
+  const skillText = read(box.path('skills', 'auto-build', 'SKILL.md'));
+  assert.ok(skillText.includes('gpt-7-nova'));
+  assert.ok(Buffer.byteLength(skillText, 'utf8') <= 8192);
+
+  const docClean = box.cli('doctor', '--cwd', box.dir);
+  assert.doesNotMatch(docClean.stdout, /overridesHash|out of sync with catalog\.overrides\.json/);
+
+  const completed = completeConfig(json(box.path('auto-build.config.json')), override);
+  assert.ok(completed.allowlist.Codex.includes('gpt-7-nova'));
+
+  // Regression: user edits to primary SKILL.md are preserved when catalog.overrides.json has NOT drifted.
+  const skillPath = box.path('skills', 'auto-build', 'SKILL.md');
+  const editedSkill = `${read(skillPath)}\n<!-- user note -->\n`;
+  write(skillPath, editedSkill);
+  const docNoDrift = box.cli('doctor', '--fix', '--yes', '--cwd', box.dir);
+  assert.equal(docNoDrift.status, 0, docNoDrift.stdout + docNoDrift.stderr);
+  assert.doesNotMatch(docNoDrift.stdout, /out of sync with catalog\.overrides\.json/);
+  assert.equal(read(skillPath), editedSkill, 'user edit preserved when overridesHash has not drifted');
+
+  // Regression: toggling catalogOverrides: false triggers drift and cleans SKILL.md + overridesHash -> null.
+  const cfgPath = box.path('auto-build.config.json');
+  write(cfgPath, { ...json(cfgPath), catalogOverrides: false });
+  const docDisabled = box.cli('doctor', '--cwd', box.dir);
+  assert.match(docDisabled.stdout, /overridesHash/);
+  const fixDisabled = box.cli('doctor', '--fix', '--yes', '--cwd', box.dir);
+  assert.equal(fixDisabled.status, 0, fixDisabled.stdout + fixDisabled.stderr);
+  assert.equal(json(box.path(RUNTIME_SNAPSHOT_FILE)).overridesHash, null);
+  assert.ok(!read(skillPath).includes('gpt-7-nova'));
+});
+
+test('cross-hosted overrides never pollute native model lookup, and existing roster overrides update/exclude ladders', () => {
+  const crossOnly = {
+    models: [
+      { provider: 'antigravity', model: 'claude-sonnet-5-5', pool: 'third-party-claude', crossHosted: true, bands: { builderA: 0 } },
+    ],
+  };
+  assert.equal(isOverflow('claude:claude-sonnet-5-5', crossOnly), false);
+  assert.equal(isOverflow('claude-sonnet-5-5', crossOnly), false);
+  assert.equal(bandOf('claude:claude-sonnet-5-5', 'builderA', crossOnly), 2);
+  assert.equal(bandOf('claude-sonnet-5-5', 'builderA', crossOnly), 2);
+  assert.equal(isOverflow('antigravity:claude-sonnet-5-5', crossOnly), true);
+  assert.equal(bandOf('antigravity:claude-sonnet-5-5', 'builderA', crossOnly), 0);
+
+  const rosterTweak = {
+    models: [
+      { provider: 'codex', model: 'gpt-6.2-sol', bands: { triage: null, auditor: 3 }, effort: { builder: 'high' } },
+    ],
+  };
+  const tweaked = toConfig(resolveTiers({ claude: 'max', codex: 'pro-200', antigravity: 'pro' }), { overrides: rosterTweak });
+  assert.ok(!tweaked.ladders.tier1.some((ref) => ref.includes('gpt-6.2-sol')), 'null band removes existing model from tier1');
+  assert.ok(tweaked.ladders.builderA.includes('gpt-6.2-sol@high'), 'updated effort applied to existing model');
+  assert.ok(!tweaked.ladders.builderA.includes('gpt-6.2-sol'), 'stale un-annotated entry removed');
+  assert.equal(effortOf('Gemini 4 Neon', 'builderA'), 'high');
+
+  // Regression: overriding bands/effort on a scarce or cross-hosted model without repeating pool/scarceQuota/family/version
+  // preserves its built-in/existing scarce pool, overflow status, family, and version.
+  const scarceOverride = {
+    models: [
+      { provider: 'claude', model: 'claude-fable-5-2', bands: { tester: 1 } },
+      { provider: 'antigravity', model: 'claude-opus-5-5', crossHosted: true, bands: { auditor: 2 } },
+    ],
+  };
+  const preserved = toConfig(resolveTiers({ claude: 'max', codex: 'pro-200', antigravity: 'pro' }), { overrides: scarceOverride });
+  const fable = preserved.models.find((m) => m.provider === 'claude' && m.model === 'claude-fable-5-2');
+  assert.equal(fable.pool, 'fable');
+  assert.equal(fable.scarceQuota, true);
+  assert.equal(fable.family, 'claude-fable');
+  assert.equal(fable.version, '5.2');
+  assert.equal(isOverflow('claude:claude-fable-5-2', scarceOverride), true);
+  const crossOpus = preserved.models.find((m) => m.provider === 'antigravity' && m.model === 'claude-opus-5-5');
+  assert.equal(crossOpus.pool, 'third-party-claude');
+  assert.equal(crossOpus.scarceQuota, true);
+  assert.equal(isOverflow('antigravity:claude-opus-5-5', scarceOverride), true);
+  assert.ok(preserved.ladders.builderA.indexOf('claude-opus-5-5') < preserved.ladders.builderA.indexOf('claude-fable-5-2@high'));
+
+  // Regression: overriding an auditor in dualAudit to null backfills dualAudit cross-provider from auditorA.
+  const dropAuditor = {
+    models: [{ provider: 'claude', model: 'claude-opus-5-5', bands: { auditor: null } }],
+  };
+  const backfilled = toConfig(resolveTiers({ claude: 'max', codex: 'pro-200', antigravity: 'pro' }), { overrides: dropAuditor });
+  assert.equal(backfilled.ladders.dualAudit.length, 2);
+  assert.ok(!backfilled.ladders.dualAudit.some((ref) => ref.includes('claude-opus-5-5')));
+
+  // Regression: drift-promoted non-built-in scarce model in config.models keeps scarce/overflow placement in ladders
+  // when catalog.overrides.json only overrides bands/effort without repeating pool/scarceQuota.
+  const driftBase = toConfig(resolveTiers({ claude: 'max', codex: 'pro-200', antigravity: 'pro' }));
+  driftBase.models.push({ provider: 'claude', model: 'claude-fable-5-3', pool: 'fable', scarceQuota: true, family: 'claude-fable', version: '5.3' });
+  driftBase.allowlist.Claude.push('claude-fable-5-3');
+  const driftOverride = {
+    models: [{ provider: 'claude', model: 'claude-fable-5-3', bands: { builderA: 3 }, effort: { builder: 'high' } }],
+  };
+  const driftMerged = completeConfig(driftBase, driftOverride);
+  assert.ok(!driftMerged.ladders.tier1.some((ref) => ref.includes('claude-fable-5-3')), 'scarce drift model excluded from tier1');
+  assert.ok(driftMerged.ladders.builderA.includes('claude-fable-5-3@high'));
+  assert.ok(
+    driftMerged.ladders.builderA.indexOf('claude-opus-5-5') < driftMerged.ladders.builderA.indexOf('claude-fable-5-3@high'),
+    'scarce drift model remains after standard-pool models in builderA',
+  );
 });
 
 test('loadConfig warns on a rejected file and keeps only its retired models', (t) => {

@@ -28,7 +28,7 @@ body:
     attributes:
       label: t3-auto-build version
       description: Output of `t3-auto-build --version`.
-      placeholder: "3.1.1"
+      placeholder: "3.2.0"
     validations:
       required: true
   - type: dropdown
