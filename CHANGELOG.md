@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.2.1] - 2026-12-08
+
+Version **3.2.1** makes `CLAUDE.md` updates safer: Auto Build marks the section it owns, updates only that section, and preserves your surrounding instructions.
+
+### Fixed
+
+- **Preserve personal `CLAUDE.md` instructions:** new installs wrap Auto Build's guidance in managed-section markers. Updates replace only that section, and `uninstall` removes it only when it is unchanged. Text before and after the section is preserved byte-for-byte.
+- **Safely migrate earlier installs:** `init` migrates an unmarked file only when the manifest proves ownership or the installed template is an exact prefix. If ownership is unclear, the file is left untouched, including with `--force`.
+- **Accurate diagnostics:** `doctor` checks the managed section's hash, so personal text outside it does not produce a modified-file warning.
+
+### Updating from 3.2.0
+
+Run `npx t3-auto-build@3.2.1 init --yes` (or `npm install -g t3-auto-build@3.2.1 && t3-auto-build init --yes`), then restart T3 Code. Review your `CLAUDE.md` to confirm your personal instructions remain outside the Auto Build markers.
+
 ## [3.2.0] - 2026-12-08
 
 Version **3.2.0** introduces a **read-only whole-project audit (`$auto-build --audit`)**, renames diff-fixing mode to **`--review`**, makes custom models in **`catalog.overrides.json`** work end-to-end, and turns plan checks, diff checks, saved runs, lessons, and Step 7 bookkeeping into fast CLI commands.
@@ -367,6 +381,7 @@ See [Migrating from v1](README.md#migrating-from-v1).
 - Hardened the recursive `rm` guard, cooldown handling, the pre-compact state boundary and
   `sync-models --force`.
 
+[3.2.1]: https://github.com/mirceas94/T3-auto-build/compare/v3.2.0...v3.2.1
 [3.2.0]: https://github.com/mirceas94/T3-auto-build/compare/v3.1.1...v3.2.0
 [3.1.1]: https://github.com/mirceas94/T3-auto-build/compare/v3.1.0...v3.1.1
 [3.1.0]: https://github.com/mirceas94/T3-auto-build/compare/v3.0.2...v3.1.0

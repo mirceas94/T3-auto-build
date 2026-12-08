@@ -107,7 +107,7 @@ test('settings JSON with a non-object top-level value fails without writes', (t)
   assert.deepEqual(fs.readdirSync(s.target), ['settings.json']);
 });
 
-test('edited installed files are skipped, then backed up and replaced with --force', (t) => {
+test('an unmarked user CLAUDE.md stays untouched, including with --force', (t) => {
   const s = sandbox(t);
   install(s);
   const file = s.path('CLAUDE.md');
@@ -118,8 +118,9 @@ test('edited installed files are skipped, then backed up and replaced with --for
   assert.equal(read(file), 'user edit\n');
   const forced = cli(s, 'init', '--yes', '--force');
   assert.equal(forced.status, 0, forced.stderr);
-  assert.equal(read(file), installed);
-  assert.equal(read(`${file}.bak`), 'user edit\n');
+  assert.equal(read(file), 'user edit\n');
+  assert.equal(fs.existsSync(`${file}.bak`), false);
+  assert.match(installed, /<!-- t3-auto-build:managed:start -->/);
 });
 
 test('uninstall removes only unchanged managed files and preserves user edits', (t) => {
