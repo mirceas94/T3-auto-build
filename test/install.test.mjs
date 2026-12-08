@@ -156,7 +156,7 @@ test('core modules never write settings.json', (t) => {
   assert.deepEqual(tree(box.target), { 'settings.json': '{ not even json' });
 });
 
-test('existing and edited files are skipped; --force backs up; uninstall keeps edits', (t) => {
+test('unmarked CLAUDE.md edits survive force; other edited files retain backup behavior', (t) => {
   const box = sandbox(t);
   write(box.path('CLAUDE.md'), 'mine\n');
   const first = box.cli('init', '--yes');
@@ -171,13 +171,39 @@ test('existing and edited files are skipped; --force backs up; uninstall keeps e
   assert.deepEqual(Object.keys(tree(box.target)).filter((f) => !f.startsWith('settings')).sort(), ['CLAUDE.md', 'commands/fix.md']);
 
   ok(box.cli('init', '--yes', '--force'));
-  assert.equal(read(box.path('CLAUDE.md.bak')), 'mine\n');
-  assert.notEqual(read(box.path('CLAUDE.md')), 'mine\n');
-  // A second forced overwrite must not destroy the first backup.
+  assert.equal(read(box.path('CLAUDE.md')), 'mine\n');
+  assert.equal(fs.existsSync(box.path('CLAUDE.md.bak')), false);
+  const fixTemplate = fs.readFileSync(new URL('../core/commands/fix.md', import.meta.url), 'utf8');
+  assert.equal(read(box.path('commands', 'fix.md.bak')), `${fixTemplate}edit\n`);
+  // An unrecognized CLAUDE.md stays intact on later forced installs too.
   write(box.path('CLAUDE.md'), 'second\n');
   ok(box.cli('init', '--yes', '--force'));
-  assert.equal(read(box.path('CLAUDE.md.bak')), 'mine\n');
-  assert.equal(read(box.path('CLAUDE.md.bak.1')), 'second\n');
+  assert.equal(read(box.path('CLAUDE.md')), 'second\n');
+  assert.equal(fs.existsSync(box.path('CLAUDE.md.bak.1')), false);
+});
+
+test('init migrates an old CLAUDE.md template and preserves appended personal text', (t) => {
+  const box = sandbox(t);
+  ok(box.cli('init', '--yes'));
+  const file = box.path('CLAUDE.md');
+  const original = fs.readFileSync(new URL('../core/CLAUDE.md', import.meta.url));
+  const personal = '\n## My notes\nKeep this text.\n';
+  const manifest = json(box.path(MANIFEST));
+
+  // Model the pre-marker install, where the manifest tracked the whole stock file.
+  fs.writeFileSync(file, Buffer.concat([original, Buffer.from(personal)]));
+  manifest.files['CLAUDE.md'] = hashOf(original);
+  write(box.path(MANIFEST), manifest);
+
+  ok(box.cli('init', '--yes'));
+  const migrated = read(file);
+  assert.match(migrated, /^<!-- t3-auto-build:managed:start -->/);
+  assert.match(migrated, /<!-- t3-auto-build:managed:end -->\n\n## My notes\nKeep this text\.\n$/);
+  const diagnosed = box.cli('doctor');
+  assert.doesNotMatch(diagnosed.stdout, /differs from the installed version: CLAUDE\.md/);
+
+  ok(box.cli('uninstall'));
+  assert.equal(read(file), personal);
 });
 
 test('init without --force refuses to mix hook versions; --force backs up and replaces all', (t) => {
