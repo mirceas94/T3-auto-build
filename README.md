@@ -5,7 +5,7 @@
 <p align="center">Cross-platform installer and <code>$auto-build</code> orchestration suite for T3 Code.</p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/t3-auto-build"><img src="https://img.shields.io/npm/v/t3-auto-build" alt="npm version"></a>
+  <a href="https://www.npmjs.com/package/t3-auto-build"><img src="https://img.shields.io/npm/v/t3-auto-build.svg?logo=npm" alt="npm version"></a>
   <a href="https://github.com/mirceas94/T3-auto-build/actions/workflows/ci.yml"><img src="https://github.com/mirceas94/T3-auto-build/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status on main"></a>
   <img src="https://img.shields.io/badge/node-%3E%3D22-brightgreen" alt="Node 22 or newer">
   <img src="https://img.shields.io/badge/dependencies-0-brightgreen" alt="Zero dependencies">
