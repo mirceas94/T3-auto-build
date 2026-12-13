@@ -1,37 +1,156 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" width="1280" height="360" role="img">
   <title>T3-auto-build: subscription-aware multi-model routing with safety guards for T3 Code</title>
-  <rect x="2" y="2" width="1276" height="356" rx="24" fill="#0f172a" stroke="#475569" stroke-width="2"/>
-  <g font-family="ui-monospace,SFMono-Regular,Consolas,Menlo,monospace">
-    <text x="72" y="152" font-size="72" font-weight="700" fill="#f8fafc">T3-auto-build</text>
-    <text x="72" y="282" font-size="20" fill="#94a3b8"><tspan fill="#38bdf8">codex</tspan> / <tspan fill="#a78bfa">antigravity</tspan> / <tspan fill="#fbbf24">claude</tspan></text>
+  <!-- Base canvas -->
+  <rect x="2" y="2" width="1276" height="356" rx="24" fill="#0b1120" stroke="#334155" stroke-width="2"/>
+  <rect x="10" y="10" width="1260" height="340" rx="18" fill="none" stroke="#1e293b" stroke-width="1"/>
+
+  <!-- Subtle architectural grid -->
+  <g stroke="#1e293b" stroke-width="1" opacity="0.55">
+    <path d="M64 12v336M192 12v336M320 12v336M448 12v336M576 12v336M704 12v336M832 12v336M960 12v336M1088 12v336M1216 12v336"/>
+    <path d="M12 72h1256M12 144h1256M12 216h1256M12 288h1256"/>
   </g>
-  <g font-family="ui-sans-serif,system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="28" fill="#cbd5e1">
-    <text x="74" y="204">Subscription-aware multi-model routing,</text>
-    <text x="74" y="240">with safety guards built in.</text>
+
+  <!-- Soft ambient halo layers (flat translucent concentric rings) -->
+  <circle cx="210" cy="148" r="135" fill="#fbbf24" opacity="0.025"/>
+  <circle cx="210" cy="148" r="88" fill="#fbbf24" opacity="0.03"/>
+  <circle cx="948" cy="184" r="145" fill="#38bdf8" opacity="0.028"/>
+  <circle cx="948" cy="184" r="92" fill="#a78bfa" opacity="0.03"/>
+  <circle cx="1146" cy="184" r="118" fill="#34d399" opacity="0.035"/>
+  <circle cx="1146" cy="184" r="78" fill="#34d399" opacity="0.055"/>
+
+  <!-- Left column: Eyebrow pill -->
+  <rect x="64" y="50" width="264" height="32" rx="16" fill="#111c33" stroke="#1e3a5f" stroke-width="1.5"/>
+  <circle cx="84" cy="66" r="5" fill="#34d399"/>
+  <text x="98" y="71" font-family="ui-monospace,SFMono-Regular,Consolas,Menlo,monospace" font-size="13.5" font-weight="600" fill="#93c5fd">$auto-build  ·  T3 Code Suite</text>
+
+  <!-- Brand title -->
+  <text x="64" y="152" font-family="ui-monospace,SFMono-Regular,Consolas,Menlo,monospace" font-size="68" font-weight="700" letter-spacing="-1.5" fill="#f8fafc">T3-auto-build</text>
+  <rect x="66" y="168" width="96" height="4" rx="2" fill="#fbbf24"/>
+  <rect x="168" y="168" width="52" height="4" rx="2" fill="#38bdf8"/>
+  <rect x="226" y="168" width="36" height="4" rx="2" fill="#a78bfa"/>
+  <rect x="268" y="168" width="24" height="4" rx="2" fill="#34d399"/>
+
+  <!-- Tagline (keeps required test phrase) -->
+  <g font-family="ui-sans-serif,system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" font-size="25" fill="#cbd5e1">
+    <text x="64" y="214">Subscription-aware multi-model routing,</text>
+    <text x="64" y="247" fill="#94a3b8">with parallel waves &amp; safety guards built in.</text>
   </g>
-  <!-- provider feeds -->
-  <g stroke-width="4" fill="none">
-    <path d="M784 92H828L864 112" stroke="#38bdf8"/>
-    <path d="M784 180H864" stroke="#a78bfa"/>
-    <path d="M784 268H828L864 248" stroke="#fbbf24"/>
+
+  <!-- Provider & spec pills (Claude first from the left) -->
+  <g font-family="ui-monospace,SFMono-Regular,Consolas,Menlo,monospace" font-size="14" font-weight="600">
+    <!-- Claude pill -->
+    <rect x="64" y="276" width="106" height="34" rx="10" fill="#2b210e" stroke="#fbbf24" stroke-opacity="0.45" stroke-width="1.5"/>
+    <circle cx="83" cy="293" r="5" fill="#fbbf24"/>
+    <text x="96" y="298" fill="#fde68a">claude</text>
+
+    <!-- Codex pill -->
+    <rect x="180" y="276" width="98" height="34" rx="10" fill="#0c2438" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="1.5"/>
+    <circle cx="199" cy="293" r="5" fill="#38bdf8"/>
+    <text x="212" y="298" fill="#7dd3fc">codex</text>
+
+    <!-- Antigravity pill -->
+    <rect x="288" y="276" width="146" height="34" rx="10" fill="#1e1636" stroke="#a78bfa" stroke-opacity="0.45" stroke-width="1.5"/>
+    <circle cx="307" cy="293" r="5" fill="#a78bfa"/>
+    <text x="320" y="298" fill="#c4b5fd">antigravity</text>
+
+    <!-- Zero-deps pill -->
+    <rect x="444" y="276" width="160" height="34" rx="10" fill="#131f34" stroke="#334155" stroke-width="1.5"/>
+    <text x="524" y="298" text-anchor="middle" font-size="13" fill="#94a3b8">0 deps · Node 22+</text>
   </g>
-  <g fill="#0f172a" stroke-width="5">
-    <circle cx="784" cy="92" r="22" stroke="#38bdf8"/>
-    <circle cx="784" cy="180" r="22" stroke="#a78bfa"/>
-    <circle cx="784" cy="268" r="22" stroke="#fbbf24"/>
+
+  <!-- Right panel: Orchestration pipeline schematic card -->
+  <rect x="660" y="34" width="576" height="292" rx="20" fill="#0f172a" fill-opacity="0.9" stroke="#334155" stroke-width="1.5"/>
+
+  <!-- Column micro-headers -->
+  <g font-family="ui-monospace,SFMono-Regular,Consolas,Menlo,monospace" font-size="11" font-weight="600" letter-spacing="1.2" fill="#64748b" text-anchor="middle">
+    <text x="733" y="62">PROVIDERS</text>
+    <text x="948" y="62">PARALLEL WAVES</text>
+    <text x="1146" y="62">GUARD &amp; AUDIT</text>
   </g>
-  <circle cx="784" cy="92" r="8" fill="#38bdf8"/>
-  <circle cx="784" cy="180" r="8" fill="#a78bfa"/>
-  <circle cx="784" cy="268" r="8" fill="#fbbf24"/>
-  <!-- wave columns: disjoint blocks -->
-  <path d="M908 112H932M908 180H932M908 248H932M976 136H1000M976 224H1000M1044 180H1090" stroke="#64748b" stroke-width="4" fill="none"/>
-  <g fill="#e2e8f0">
-    <path d="M864 84h44v56h-44zM864 152h44v56h-44zM864 220h44v56h-44z"/>
-    <path d="M932 92h44v84h-44zM932 184h44v84h-44z" fill="#94a3b8"/>
-    <path d="M1000 112h44v136h-44z" fill="#64748b"/>
+
+  <!-- Smooth routing curves: providers -> waves -->
+  <g fill="none" stroke-width="3" stroke-linecap="round">
+    <path d="M778 112 C812 112, 816 112, 852 112" stroke="#fbbf24" stroke-opacity="0.85"/>
+    <path d="M778 184 C812 184, 816 184, 852 184" stroke="#38bdf8" stroke-opacity="0.85"/>
+    <path d="M778 256 C812 256, 816 256, 852 256" stroke="#a78bfa" stroke-opacity="0.85"/>
+    <!-- Cross-routing subtle threads -->
+    <path d="M778 112 C816 112, 814 184, 852 184" stroke="#fbbf24" stroke-opacity="0.22" stroke-width="2"/>
+    <path d="M778 256 C816 256, 814 184, 852 184" stroke="#a78bfa" stroke-opacity="0.22" stroke-width="2"/>
   </g>
-  <!-- guard shield with lock -->
-  <path d="M1150 96l60 22v66c0 44-26 70-60 86-34-16-60-42-60-86v-66z" fill="#34d399"/>
-  <path d="M1134 174v-14a16 16 0 0 1 32 0v14" fill="none" stroke="#0f172a" stroke-width="9"/>
-  <rect x="1122" y="172" width="56" height="44" rx="6" fill="#0f172a"/>
+
+  <!-- Curves: wave 1 -> wave 2 -> guard shield -->
+  <g fill="none" stroke="#475569" stroke-width="2.5" stroke-linecap="round">
+    <path d="M936 112 C954 112, 956 144, 974 144"/>
+    <path d="M936 184 C954 184, 956 144, 974 144"/>
+    <path d="M936 184 C954 184, 956 224, 974 224"/>
+    <path d="M936 256 C954 256, 956 224, 974 224"/>
+    <path d="M1044 144 C1066 144, 1068 184, 1088 184" stroke="#34d399" stroke-opacity="0.7"/>
+    <path d="M1044 224 C1066 224, 1068 184, 1088 184" stroke="#34d399" stroke-opacity="0.7"/>
+  </g>
+
+  <!-- Provider nodes (Column 1: Claude first) -->
+  <g font-family="ui-monospace,SFMono-Regular,Consolas,Menlo,monospace" font-size="11.5" font-weight="600">
+    <!-- Claude node -->
+    <rect x="688" y="88" width="90" height="48" rx="12" fill="#2b210e" stroke="#fbbf24" stroke-width="2"/>
+    <circle cx="708" cy="112" r="7" fill="#fbbf24" opacity="0.25"/>
+    <circle cx="708" cy="112" r="4" fill="#fbbf24"/>
+    <text x="722" y="116" fill="#fef3c7">Claude</text>
+
+    <!-- Codex node -->
+    <rect x="688" y="160" width="90" height="48" rx="12" fill="#0c2438" stroke="#38bdf8" stroke-width="2"/>
+    <circle cx="708" cy="184" r="7" fill="#38bdf8" opacity="0.25"/>
+    <circle cx="708" cy="184" r="4" fill="#38bdf8"/>
+    <text x="722" y="188" fill="#e0f2fe">Codex</text>
+
+    <!-- Antigravity node -->
+    <rect x="688" y="232" width="90" height="48" rx="12" fill="#1e1636" stroke="#a78bfa" stroke-width="2"/>
+    <circle cx="708" cy="256" r="7" fill="#a78bfa" opacity="0.25"/>
+    <circle cx="708" cy="256" r="4" fill="#a78bfa"/>
+    <text x="722" y="260" fill="#ede9fe">Gemini</text>
+  </g>
+
+  <!-- Wave 1 blocks (disjoint parallel tasks) -->
+  <g font-family="ui-monospace,SFMono-Regular,Consolas,Menlo,monospace" font-size="11" font-weight="600">
+    <rect x="852" y="88" width="84" height="48" rx="10" fill="#16223a" stroke="#334155" stroke-width="1.5"/>
+    <rect x="852" y="96" width="4" height="32" rx="2" fill="#fbbf24"/>
+    <text x="866" y="109" fill="#e2e8f0">Plan</text>
+    <rect x="866" y="118" width="54" height="5" rx="2.5" fill="#334155"/>
+    <rect x="866" y="118" width="38" height="5" rx="2.5" fill="#fbbf24"/>
+
+    <rect x="852" y="160" width="84" height="48" rx="10" fill="#16223a" stroke="#334155" stroke-width="1.5"/>
+    <rect x="852" y="168" width="4" height="32" rx="2" fill="#38bdf8"/>
+    <text x="866" y="181" fill="#e2e8f0">Build A</text>
+    <rect x="866" y="190" width="54" height="5" rx="2.5" fill="#334155"/>
+    <rect x="866" y="190" width="44" height="5" rx="2.5" fill="#38bdf8"/>
+
+    <rect x="852" y="232" width="84" height="48" rx="10" fill="#16223a" stroke="#334155" stroke-width="1.5"/>
+    <rect x="852" y="240" width="4" height="32" rx="2" fill="#a78bfa"/>
+    <text x="866" y="253" fill="#e2e8f0">Build B</text>
+    <rect x="866" y="262" width="54" height="5" rx="2.5" fill="#334155"/>
+    <rect x="866" y="262" width="32" height="5" rx="2.5" fill="#a78bfa"/>
+  </g>
+
+  <!-- Wave 2 blocks (Tests + Audit) -->
+  <g font-family="ui-monospace,SFMono-Regular,Consolas,Menlo,monospace" font-size="11.5" font-weight="600" text-anchor="middle">
+    <rect x="974" y="112" width="70" height="64" rx="10" fill="#132539" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="1.5"/>
+    <text x="1009" y="139" fill="#e2e8f0">Tests</text>
+    <text x="1009" y="158" font-size="10" fill="#7dd3fc">blind</text>
+
+    <rect x="974" y="192" width="70" height="64" rx="10" fill="#1e1b38" stroke="#a78bfa" stroke-opacity="0.45" stroke-width="1.5"/>
+    <text x="1009" y="219" fill="#e2e8f0">Audit</text>
+    <text x="1009" y="238" font-size="10" fill="#c4b5fd">2-model</text>
+  </g>
+
+  <!-- Guard Shield (Column 3) -->
+  <circle cx="1146" cy="184" r="64" fill="#34d399" opacity="0.09"/>
+  <path d="M1146 106 L1200 126 V186 C1200 225 1176 250 1146 264 C1116 250 1092 225 1092 186 V126 Z" fill="#10b981"/>
+  <path d="M1146 112 L1194 130 V185 C1194 220 1173 243 1146 256 Z" fill="#34d399" opacity="0.55"/>
+  <!-- Crisp lock + check inside shield -->
+  <path d="M1131 180 V168 A15 15 0 0 1 1161 168 V180" fill="none" stroke="#0b1120" stroke-width="8" stroke-linecap="round"/>
+  <rect x="1120" y="177" width="52" height="40" rx="8" fill="#0b1120"/>
+  <path d="M1136 197 L1143 204 L1158 189" fill="none" stroke="#34d399" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Footer micro-status inside schematic card -->
+  <text x="1146" y="302" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Consolas,Menlo,monospace" font-size="10.5" font-weight="600" letter-spacing="0.8" fill="#34d399">PRE-TOOL HOOKS</text>
+  <text x="688" y="302" font-family="ui-monospace,SFMono-Regular,Consolas,Menlo,monospace" font-size="11" fill="#64748b">quota-aware ladders · file-disjoint waves</text>
 </svg>

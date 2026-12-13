@@ -1,6 +1,6 @@
 # T3-auto-build
 
-<p align="center"><img src="https://raw.githubusercontent.com/mirceas94/T3-auto-build/main/assets/banner.svg" alt="T3-auto-build: subscription-aware multi-model routing with safety guards across Codex, Antigravity and Claude" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/mirceas94/T3-auto-build/main/assets/banner.svg" alt="T3-auto-build: subscription-aware multi-model routing with safety guards across Claude, Codex and Antigravity" width="100%"></p>
 
 <p align="center">Cross-platform installer and <code>$auto-build</code> orchestration suite for T3 Code.</p>
 
@@ -452,21 +452,62 @@ Triage sizes the task, `L2`/`L3` plan and build in waves (foundations, core, tes
 
 ```mermaid
 flowchart TD
-  A["You run $auto-build<br/>with a task or flag"] --> B["Step 0: preflight<br/>flags, quotas, locks, baseline"]
-  B -->|"--audit<br/>(report-only)"| AU["audit-scope + checks<br/>parallel auditors + verify<br/>audit-report + check-diff"]
-  B -->|"build / --review"| C["Triage delegate: size the job<br/>L0 tiny … L3 risky, shape A or B"]
-  C -->|"L0 / L1<br/>small"| D["One builder delegate<br/>+ check-diff guard"]
-  C -->|"L2 / L3<br/>bigger"| E["Architect plans (.md)<br/>check-plan (L3: 2nd provider)"]
-  E --> F["Builders work in waves<br/>1 foundations, 2 core, 3 tests<br/>+ check-diff per wave"]
-  F --> G["Blind tester<br/>adds edge-case tests"]
-  D --> H{"Tests + audit<br/>(another provider;<br/>L0: self-check)"}
-  G --> H
-  C -->|"--review<br/>(uncommitted diff)"| H
-  H -->|"problems"| I["Fix round<br/>(max 2)"]
-  I --> H
-  I -.->|"still failing"| X["Stop and save state<br/>(resume later)"]
-  H -->|"all good"| J["finish + Report + Model Trace<br/>(commit with --commit)"]
-  AU --> J
+  A(["$auto-build task or flags"]) --> B["Step 0 · preflight<br/>flags · repo policy · quotas · locks · baseline"]
+
+  subgraph AUDIT ["Report-Only Audit (--audit)"]
+    direction TB
+    AU1["audit-scope + quiet checks<br/>up to 12 project lenses"] --> AU2["Parallel Auditors + 2nd-Model Verify<br/>Bug/Risk claims independently checked"]
+    AU2 --> AU3["audit-report + check-diff<br/>New/Open/Fixed delta · read-only gate"]
+  end
+
+  subgraph BUILD ["Build & Review Pipeline"]
+    direction TB
+    C["Step 1 · Triage delegate<br/>level L0–L3 · shape A or B"]
+
+    C -->|"L0 / L1"| D["Single Builder<br/>+ check-diff guard"]
+
+    subgraph WAVES ["L2 / L3 Multi-Wave Plan & Build"]
+      direction TB
+      E["Step 2 · Architect<br/>.claude/auto-build-plan.md<br/>check-plan (L3: 2nd provider)"]
+      E --> F["Step 3 · Parallel Waves<br/>foundations → core → tests<br/>check-diff per wave"]
+      F --> G["Step 4 · Blind Tester<br/>edge-case tests only"]
+    end
+
+    C -->|"L2 / L3"| E
+    D --> H{{"Step 5 · Verify & Audit<br/>tests + lint + other-provider audit<br/>(L0: self-check · L3: Dual Audit)"}}
+    G --> H
+    C -->|"--review<br/>(uncommitted diff)"| H
+
+    H -->|"failures / BLOCKERs"| I["Step 6 · Fix Round<br/>max 2 rounds · scoped re-audit"]
+    I --> H
+  end
+
+  B -->|"--audit"| AU1
+  B -->|"build / --review"| C
+
+  C -.->|"--dry-run"| J
+  E -.->|"--plan-only"| X["Save State & Stop<br/>resume with --resume"]
+  I -.->|"still failing"| X
+  H -->|"approved"| J(["Step 7 · finish + Report + Model Trace<br/>lessons · ledger · optional --commit"])
+  AU3 --> J
+
+  classDef entry fill:#0c2438,stroke:#38bdf8,stroke-width:2px,color:#e0f2fe
+  classDef step fill:#16223a,stroke:#64748b,stroke-width:1.5px,color:#e2e8f0
+  classDef auditNode fill:#1e1636,stroke:#a78bfa,stroke-width:1.5px,color:#ede9fe
+  classDef gate fill:#2b210e,stroke:#fbbf24,stroke-width:2px,color:#fef3c7
+  classDef finish fill:#0d2c24,stroke:#34d399,stroke-width:2px,color:#d1fae5
+  classDef pause fill:#2a1420,stroke:#f472b6,stroke-width:1.5px,color:#fce7f3,stroke-dasharray: 5 3
+
+  style AUDIT fill:transparent,stroke:#a78bfa,stroke-width:1.5px,stroke-dasharray:4 3
+  style BUILD fill:transparent,stroke:#38bdf8,stroke-width:1.5px,stroke-dasharray:4 3
+  style WAVES fill:transparent,stroke:#64748b,stroke-width:1px,stroke-dasharray:3 3
+
+  class A,B entry
+  class C,D,E,F,G step
+  class AU1,AU2,AU3 auditNode
+  class H,I gate
+  class J finish
+  class X pause
 ```
 
 1. **Step 0:** one [`preflight`](#preflight) call (the short text output, read in full) validates flags (exiting `2` on conflicts like `--audit --commit` or invalid `--live` URLs without moving saved runs), checks availability (`12h`-cached) and lock
