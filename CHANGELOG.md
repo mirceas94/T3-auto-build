@@ -4,6 +4,46 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.3.0] - 2026-12-13
+
+Version **3.3.0** adds **GPT-6.3 Astra** to the standard Codex pool, introduces a **tightening-only per-repository policy** (`.claude/auto-build-policy.json`), adds a unified read-only **`t3-auto-build status`** command, brings **Windows PowerShell destructive-command guard parity** to `PreToolUse`, and makes `--parent` strictly opt-in during `init` and `upgrade`.
+
+### Highlights
+
+- **GPT-6.3 Astra in the standard Codex pool:** adds `gpt-6.3-astra` (with OpenAI's 3× included allowance) to paid Codex tiers (`plus`, `pro-*`, `business`, `api`) as a Band-3 Planner, Builder A, and Builder B (Band 2 Tester, Band 2 Auditor forced to `@high`), keeping `gpt-6.1-sol` as Codex's primary Band-3 auditor and `gpt-6.2-astra` / `gpt-6-astra` in scarce `astra` overflow.
+- **Ratchet-only repo policy (`.claude/auto-build-policy.json`):** declarative, tightening-only per-repo rigor rules (`minLevel`, `maxParallelBuilders`, `strictPaths`, `requireDualAudit`) enforced by `preflight` and checked by `doctor`.
+- **Unified operational status (`t3-auto-build status`):** one read-only command combining installed vs. CLI version, subscription tiers, cached quota windows & countdowns (live probe only with `--refresh`), active cooldown locks, availability/drift counts, project runs/lessons/policy, and 30-day stats with advisory-only model health warnings.
+- **PowerShell destructive-command guard parity:** `PreToolUse` now blocks PowerShell recursive deletion (`Remove-Item`, `ri`, `rd`, `rmdir`, `del`, `erase` with `-Recurse`/`-r`) on protected paths (`~`, `$HOME`, `$env:USERPROFILE`, `%USERPROFILE%`, `.`, `..`, `.git`, `*`, drive roots & drive-relative protected targets, command substitutions) without false-positiving on `-Force` alone, `-Recurse:$false`, `-Filter *`, or local cleanup folders.
+- **Opt-in `--parent`:** `init` no longer prompts for a parent model or writes `model`/`effortLevel` to Claude Code's `settings.json` unless `--parent` is explicitly passed; existing users' managed `settings.json` values are preserved on `init` and `upgrade`.
+
+### Added
+
+- **GPT-6.3 Astra catalog & ladders (`hooks/_catalog.mjs`, `lib/plans.mjs`):**
+  - Added `gpt-6.3-astra` (`pool: 'standard'`, `scarceQuota: false`) with bands `[0, 3, 3, 3, 2, 2]` and `{ auditor: 'high' }`.
+  - Ordered Codex tier rosters strictly newest-first (`gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-luna`, then scarce `gpt-6.2-astra`, `gpt-6-astra`) for deterministic tie-breaking.
+- **Ratchet-only repo policy (`lib/policy.mjs`, `lib/preflight.mjs`, `lib/doctor.mjs`, `lib/gitexclude.mjs`):**
+  - Supports `minLevel` (`L1`/`L2`/`L3`, flooring complexity even under `--fast`), `maxParallelBuilders` (`1..6`, clamped via `Math.min(globalMax, policyMax)` including v1 default `2` and `0`), `strictPaths` (linear-time ReDoS-free globs over unquoted/UTF-8 git porcelain paths forcing `L3`), and `requireDualAudit` (blocking `--no-audit`, including in resumed `--resume` / `--resume <id>` state before moving run files).
+  - Rejects unknown or guard-relaxing keys, non-regular/symlinked files, and files over 64 KiB fail-closed.
+  - Backfills `!/.claude/auto-build-policy.json` in `.git/info/exclude` alongside `/.claude/auto-build-*` so repo policies stay trackable in git.
+- **Unified `t3-auto-build status [--cwd <dir>] [--refresh] [--json]` (`lib/status.mjs`, `bin/cli.mjs`):**
+  - Strictly read-only by default (no live quota probes and no lock-file mutations); `--refresh` runs live quota readers.
+  - Reports advisory-only health warnings for models with `>= 50%` failover/rejection rate over `>= 5` dispatches across the rotated `.1` and current 30-day ledger (never reorders ladders).
+
+### Changed
+
+- **Opt-in `--parent` (`lib/prompt.mjs`, `lib/settings.mjs`, `lib/install/write.mjs`, `lib/install/upgrade.mjs`):**
+  - Removed the `"Parent model"` interactive question from `init`.
+  - `init` writes `model` and `effortLevel` to Claude's `settings.json` only when `--parent <sonnet|opus|fable>` is passed; `upgrade` and plain `init` leave existing users' `settings.json` untouched while keeping `uninstall` ownership records intact.
+
+### Security
+
+- **Windows PowerShell recursive deletion guard parity (`hooks/pre-tool-use.mjs`):** linear O(n) PowerShell argument tokenizer handling inline `<# ... #>` block comments (including inside `pwsh -Command "..."` without erasing live commands across quoted `<#`/`#>`), arbitrary nested parenthesized expressions (`(((pwd)))`, `(Get-Location).Path`), comma-separated `@(...)` array subexpressions (`dist,@(pwd)`), drive-relative protected paths (`C:.`, `C:..`, `C:*`, `C:.git`), whitespace after parameter colons (`-Recurse: $true .`), and empty-quoted non-path options (`-Filter:"" .`).
+- **Untrusted repository policy boundary:** `.claude/auto-build-policy.json` is strictly declarative and tightening-only, never executes commands, refuses symlinks/junctions escaping `cwd`, and enforces `requireDualAudit` before `--resume <id>` swaps saved runs.
+
+### Updating from 3.2.x
+
+Run `npx t3-auto-build@3.3.0 init --reset-ladders --yes` (or `npm install -g t3-auto-build@3.3.0 && t3-auto-build init --reset-ladders --yes`) to add `gpt-6.3-astra` and the updated Codex ladders to your saved config (with an automatic `.bak` backup), then restart T3 Code. Plain `init --yes` refreshes hooks, `SKILL.md`, and rules while keeping your existing ladders.
+
 ## [3.2.1] - 2026-12-08
 
 Version **3.2.1** makes `CLAUDE.md` updates safer: Auto Build marks the section it owns, updates only that section, and preserves your surrounding instructions.
