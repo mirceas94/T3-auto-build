@@ -105,10 +105,6 @@ function isDestructiveGit(command) {
 }
 
 const PS_REMOVE_RE = /(?:(?<![\w.-])(?:[a-z0-9_.]*\\)?remove-item|(?<![\w./\\-])(?:ri|rd|rmdir|del|erase))["']?(?=[\s<>])/gi;
-const PS_TOKENS = [
-  /(\d*(?:&>>?|>>?&?|<+))|([\n;&|{})])|((?:"(?:`.|""|[^"`])*"|'[^']*'|\$\{[^}]+\}|[@$]?\((?:[^()]|\([^()]*\))*\)|\$\(|[^\s;&|<>(){}`"']|["'])+)/g,
-  /(\d*(?:&>>?|>>?&?|<+))|([\n;&|{})])|((?:\$\{[^}]+\}|[@$]?\((?:[^()]|\([^()]*\))*\)|\$\(|[^\s;&|<>(){}`])+)/g,
-];
 // Unambiguous PowerShell prefix of -Recurse (-r .. -recurse), excluding explicit :$false / :0.
 const PS_RECURSE_RE = /^-(?:r(?:e(?:c(?:u(?:r(?:s(?:e)?)?)?)?)?)?)(?::(?:\$true|1))?$/i;
 const PS_PATH_OPT_RE = /^-(?:p(?:a(?:t(?:h)?)?)?|l(?:i(?:t(?:e(?:r(?:a(?:l(?:p(?:a(?:t(?:h)?)?)?)?)?)?)?)?)?)?|lp|pspath)(?::(.*))?$/i;
@@ -119,15 +115,200 @@ const PS_NON_PATH_VALUE_OPTS = new Set([
   '-outvariable', '-ov', '-outbuffer', '-ob', '-pipelinevariable', '-pv', '-progressaction',
 ]);
 
-/** PowerShell targets also block parenthesized command substitutions like `(Get-Location)` or `(pwd)`. */
-function isPsProtectedTarget(arg) {
-  return /^\(.*\)$/.test(arg) || isProtectedTarget(arg);
+/** Strips PowerShell `<# ... #>` block comments only outside quotes and `#` line comments. */
+function stripPsBlockComments(command) {
+  let out = '';
+  let quote = null;
+  for (let i = 0; i < command.length;) {
+    const ch = command[i];
+    if (quote === "'") {
+      out += ch;
+      if (ch === "'" && command[i + 1] === "'") {
+        out += "'";
+        i += 2;
+      } else {
+        if (ch === "'") quote = null;
+        i += 1;
+      }
+    } else if (quote === '"') {
+      if (ch === '`' && i + 1 < command.length) {
+        out += ch + command[i + 1];
+        i += 2;
+      } else if (ch === '"' && command[i + 1] === '"') {
+        out += '""';
+        i += 2;
+      } else {
+        out += ch;
+        if (ch === '"') quote = null;
+        i += 1;
+      }
+    } else if (ch === '<' && command[i + 1] === '#') {
+      const close = command.indexOf('#>', i + 2);
+      out += ' ';
+      i = close >= 0 ? close + 2 : command.length;
+    } else if (ch === '#') {
+      const nl = command.indexOf('\n', i);
+      const end = nl >= 0 ? nl : command.length;
+      out += command.slice(i, end);
+      i = end;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+      out += ch;
+      i += 1;
+    } else if (ch === '`' && i + 1 < command.length) {
+      out += ch + command[i + 1];
+      i += 2;
+    } else {
+      out += ch;
+      i += 1;
+    }
+  }
+  return out;
 }
 
+const PS_REDIR_RE = /^\d*(?:&>>?|>>?&?|<+)/;
+
+/**
+ * Linear O(n) PowerShell argument tokenizer supporting arbitrary parenthesized nesting (`(((pwd)))`),
+ * `${...}` braced variables, `@(...)` / `$(...)`, and both quote-aware and quote-ignoring passes.
+ */
+function tokenizePsArgs(rest, ignoreQuotes) {
+  const out = [];
+  let i = 0;
+  const n = rest.length;
+  while (i < n) {
+    while (i < n && (rest[i] === ' ' || rest[i] === '\t' || rest[i] === '\r')) i += 1;
+    if (i >= n) break;
+    const ch = rest[i];
+    if (ch === '\n' || ch === ';' || ch === '&' || ch === '|' || ch === '{' || ch === '}' || ch === ')' || ch === '#') {
+      out.push({ type: 'sep', text: ch });
+      break;
+    }
+    const redir = rest.slice(i).match(PS_REDIR_RE);
+    if (redir) {
+      out.push({ type: 'redirect', text: redir[0] });
+      i += redir[0].length;
+      continue;
+    }
+    const start = i;
+    while (i < n) {
+      const c = rest[i];
+      if (c === ' ' || c === '\t' || c === '\r' || c === '\n' || c === ';' || c === '&' || c === '|' || c === '{' || c === '}' || c === ')' || c === '<' || c === '>') {
+        break;
+      }
+      if (!ignoreQuotes && c === "'") {
+        i += 1;
+        while (i < n) {
+          if (rest[i] === "'" && rest[i + 1] === "'") i += 2;
+          else if (rest[i] === "'") { i += 1; break; }
+          else i += 1;
+        }
+      } else if (!ignoreQuotes && c === '"') {
+        i += 1;
+        while (i < n) {
+          if (rest[i] === '`' && i + 1 < n) i += 2;
+          else if (rest[i] === '"' && rest[i + 1] === '"') i += 2;
+          else if (rest[i] === '"') { i += 1; break; }
+          else i += 1;
+        }
+      } else if (c === '$' && rest[i + 1] === '{') {
+        const close = rest.indexOf('}', i + 2);
+        i = close >= 0 ? close + 1 : n;
+      } else if (c === '(' || ((c === '@' || c === '$') && rest[i + 1] === '(')) {
+        i += c === '(' ? 1 : 2;
+        let depth = 1;
+        let q = null;
+        while (i < n && depth > 0) {
+          const p = rest[i];
+          if (!ignoreQuotes && q === "'") {
+            if (p === "'" && rest[i + 1] === "'") i += 2;
+            else { if (p === "'") q = null; i += 1; }
+          } else if (!ignoreQuotes && q === '"') {
+            if (p === '`' && i + 1 < n) i += 2;
+            else if (p === '"' && rest[i + 1] === '"') i += 2;
+            else { if (p === '"') q = null; i += 1; }
+          } else if (!ignoreQuotes && (p === "'" || p === '"')) {
+            q = p;
+            i += 1;
+          } else if (p === '(') {
+            depth += 1;
+            i += 1;
+          } else if (p === ')') {
+            depth -= 1;
+            i += 1;
+          } else {
+            i += 1;
+          }
+        }
+      } else if (!ignoreQuotes && c === '`' && i + 1 < n) {
+        i += 2;
+      } else {
+        i += 1;
+      }
+    }
+    if (i > start) out.push({ type: 'word', text: rest.slice(start, i) });
+    else i += 1;
+  }
+  return out;
+}
+
+/** PowerShell targets also block parenthesized command substitutions like `(Get-Location)`, `(pwd).Path`, `(((pwd)))`. */
+function isPsProtectedTarget(arg) {
+  return /^\(/.test(arg) || isProtectedTarget(arg);
+}
+
+/**
+ * Extracts target strings from a PowerShell path word (handling comma lists and `@(...)` array subexpressions).
+ * Inside `@(...)`, PowerShell executes unquoted expressions/statements, so anything other than pure quoted
+ * string literals is returned as `$()` (dangerous).
+ */
 function splitPsTargets(raw) {
-  // Strip outer PowerShell array wrapper `@(` ... `)` and split comma-separated path items without breaking inside quotes or parens.
-  let text = raw.trim();
-  if (text.startsWith('@(') && text.endsWith(')')) text = text.slice(2, -1);
+  const text = raw.trim();
+  if (text.startsWith('@(')) {
+    if (!text.endsWith(')')) return ['$()'];
+    const inner = text.slice(2, -1);
+    const items = [];
+    let cur = '';
+    let quote = null;
+    for (let i = 0; i < inner.length; i += 1) {
+      const ch = inner[i];
+      if (quote === "'") {
+        cur += ch;
+        if (ch === "'" && inner[i + 1] === "'") { cur += "'"; i += 1; }
+        else if (ch === "'") quote = null;
+      } else if (quote === '"') {
+        if (ch === '`' && i + 1 < inner.length) { cur += ch + inner[i + 1]; i += 1; }
+        else if (ch === '"' && inner[i + 1] === '"') { cur += '""'; i += 1; }
+        else { cur += ch; if (ch === '"') quote = null; }
+      } else if (ch === "'" || ch === '"') {
+        quote = ch;
+        cur += ch;
+      } else if (ch === ';' || ch === '\n' || ch === '|') {
+        return ['$()'];
+      } else if (ch === ',') {
+        items.push(cur.trim());
+        cur = '';
+      } else {
+        cur += ch;
+      }
+    }
+    if (quote !== null) return ['$()'];
+    if (cur.trim()) items.push(cur.trim());
+    if (!items.length) return [];
+    const targets = [];
+    for (const item of items) {
+      if (item.length >= 2 && item[0] === "'" && item.at(-1) === "'" && /^(?:[^']|'')*$/.test(item.slice(1, -1))) {
+        targets.push(item.slice(1, -1).replace(/''/g, "'"));
+      } else if (item.length >= 2 && item[0] === '"' && item.at(-1) === '"' && /^(?:`.|""|[^"`])*$/.test(item.slice(1, -1))) {
+        targets.push(item.slice(1, -1));
+      } else {
+        // Unquoted command/expression inside `@(...)` (e.g. `@(pwd)`, `@('dist', Get-Location)`).
+        return ['$()'];
+      }
+    }
+    return targets.filter(Boolean);
+  }
+
   const parts = [];
   let cur = '';
   let quote = null;
@@ -161,22 +342,22 @@ function splitPsTargets(raw) {
 
 /** True when any PowerShell recursive removal (Remove-Item/ri/rd/rmdir/del/erase with -Recurse/-r) has a protected target. */
 function removesProtectedPowerShell(command) {
-  // Strip PowerShell line continuations and `<# ... #>` block comments before scanning.
-  const text = command.replace(/`\r?\n/g, ' ').replace(/<#[\s\S]*?#>/g, ' ');
+  const text = stripPsBlockComments(command.replace(/`\r?\n/g, ' '));
   const removals = [...text.matchAll(PS_REMOVE_RE)];
   if (removals.length * text.length > SCAN_LIMIT) return true;
   return removals.some((hit) => {
     const rest = text.slice(hit.index + hit[0].length);
-    return PS_TOKENS.some((tokens) => {
+    return [false, true].some((ignoreQuotes) => {
       let redirected = false;
       let options = true;
       let skipNext = false;
       let expectPath = false;
       let recursive = false;
       let dangerous = false;
-      for (const [, redirect, separator, word] of rest.matchAll(tokens)) {
-        if (separator || word?.startsWith('#')) break;
-        if (word && !redirected) {
+      for (const token of tokenizePsArgs(rest, ignoreQuotes)) {
+        if (token.type === 'sep') break;
+        if (token.type === 'word' && !redirected) {
+          const word = token.text;
           const arg = word.replace(/["']/g, '');
           if (skipNext) {
             skipNext = false;
@@ -189,7 +370,7 @@ function removesProtectedPowerShell(command) {
             if (PS_RECURSE_RE.test(arg)) {
               recursive = true;
             } else {
-              const pathMatch = arg.match(PS_PATH_OPT_RE);
+              const pathMatch = word.match(PS_PATH_OPT_RE) ?? arg.match(PS_PATH_OPT_RE);
               if (pathMatch) {
                 if (pathMatch[1] !== undefined) {
                   if (splitPsTargets(pathMatch[1]).some(isPsProtectedTarget)) dangerous = true;
@@ -206,7 +387,7 @@ function removesProtectedPowerShell(command) {
             dangerous = true;
           }
         }
-        redirected = Boolean(redirect);
+        redirected = token.type === 'redirect';
       }
       return recursive && dangerous;
     });

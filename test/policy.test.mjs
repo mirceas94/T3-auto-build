@@ -128,6 +128,7 @@ test('matchPolicyGlob matches relative globs deterministically without backtrack
     'R  lib/old.mjs -> lib/auth/new.mjs',
     '?? "hooks/my guard.mjs"',
     ' M "src/auth/login form.tsx"',
+    '?? "hooks/🚀/\\"auth\\".mjs"',
     'R  "lib/a -> b.mjs" -> "hooks/quoted \\"file\\".mjs"',
     '?? README.md',
   ]);
@@ -137,6 +138,7 @@ test('matchPolicyGlob matches relative globs deterministically without backtrack
     'lib/auth/new.mjs',
     'hooks/my guard.mjs',
     'src/auth/login form.tsx',
+    'hooks/🚀/"auth".mjs',
     'lib/a -> b.mjs',
     'hooks/quoted "file".mjs',
     'README.md',
@@ -146,6 +148,7 @@ test('matchPolicyGlob matches relative globs deterministically without backtrack
     'lib/auth/new.mjs',
     'hooks/my guard.mjs',
     'src/auth/login form.tsx',
+    'hooks/🚀/"auth".mjs',
     'hooks/quoted "file".mjs',
   ]);
 });
@@ -273,6 +276,19 @@ test('preflight and doctor surface valid and invalid repo policies and enforce r
   const cliBlocked = box.cli('preflight', '--cwd', box.dir, '--flags', '--no-audit');
   assert.equal(cliBlocked.status, 2);
   assert.match(cliBlocked.stdout, /error: --no-audit is blocked by repo policy/);
+
+  // --resume with saved state containing --no-audit or --fast still enforces repo policy.
+  write(path.join(box.dir, '.claude', 'auto-build-state.json'), {
+    flags: ['--no-audit', '--fast'],
+    remaining: ['wave 1'],
+  });
+  const resumedBlocked = await box.preflight({ flags: '--resume' });
+  assert.ok(resumedBlocked.errors.some((e) => /--no-audit is blocked by repo policy/.test(e)));
+  assert.ok(resumedBlocked.warnings.some((w) => /floors complexity at L2 even under --fast/.test(w)));
+  const cliResumedBlocked = box.cli('preflight', '--cwd', box.dir, '--flags', '--resume');
+  assert.equal(cliResumedBlocked.status, 2);
+  assert.match(cliResumedBlocked.stdout, /error: --no-audit is blocked by repo policy/);
+  fs.rmSync(path.join(box.dir, '.claude', 'auto-build-state.json'));
 
   // Invalid policy fails preflight (exit 2) and doctor (exit 1).
   write(path.join(box.dir, '.claude', 'auto-build-policy.json'), { allowFastModes: true });

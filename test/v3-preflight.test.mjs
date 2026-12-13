@@ -291,6 +291,7 @@ test('Step 0 keeps the run files out of git', { skip: !GIT && 'git is not instal
   assert.equal(ignored('auto-build-plan.md'), false, '--dry-run changes nothing');
   await box.preflight({ cwd: repo, flags: '' });
   for (const name of ['auto-build-plan.md', 'auto-build-state.json', 'auto-build-lessons.md']) assert.ok(ignored(name), name);
+  assert.equal(ignored('auto-build-policy.json'), false, 'committed repo policy stays unignored');
   const exclude = fs.readFileSync(path.join(repo, '.git', 'info', 'exclude'), 'utf8');
   await box.preflight({ cwd: repo, flags: '' });
   assert.equal(fs.readFileSync(path.join(repo, '.git', 'info', 'exclude'), 'utf8'), exclude, 'added once');
