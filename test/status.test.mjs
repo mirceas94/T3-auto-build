@@ -62,7 +62,7 @@ test('gatherStatus combines versions, tiers, cached quota, locks, availability, 
   write(cooldownFile, cooldownData);
   const cooldownBefore = fs.readFileSync(cooldownFile, 'utf8');
 
-  // Availability cache with 1 restricted model and drift counts.
+  // Availability cache with 1 active restricted model, 1 expired manual mark (ignored), and drift counts.
   write(box.path(AVAILABILITY_FILE), {
     schemaVersion: 1,
     checkedAt: new Date(NOW - 2 * HOUR).toISOString(),
@@ -70,7 +70,8 @@ test('gatherStatus combines versions, tiers, cached quota, locks, availability, 
     binaries: {},
     models: {
       'codex:gpt-6.3-astra': { status: 'available', source: 'probe', checkedAt: new Date(NOW - 2 * HOUR).toISOString() },
-      'codex:gpt-6.1-terra': { status: 'unavailable', source: 'mark', checkedAt: new Date(NOW - 2 * HOUR).toISOString() },
+      'codex:gpt-6.1-terra': { status: 'unavailable', source: 'mark', checkedAt: new Date(NOW - 2 * HOUR).toISOString(), until: new Date(NOW + HOUR).toISOString() },
+      'codex:gpt-6-luna': { status: 'unavailable', source: 'mark', checkedAt: new Date(NOW - 2 * HOUR).toISOString(), until: new Date(NOW - 1000).toISOString() },
     },
     discoveredNew: [{ provider: 'codex', model: 'gpt-6.4-sol', supersedes: 'gpt-6.2-sol' }],
     missingConfigured: ['claude:claude-fable-5-2'],
@@ -210,6 +211,15 @@ test('status CLI supports --cwd and --json cleanly even on an uninstalled target
     if (prevToggle === undefined) delete process.env.T3AB_QUOTA_READERS;
     else process.env.T3AB_QUOTA_READERS = prevToggle;
   }
+
+  // Invalid active state shape (non-object or non-array field) sets valid=false, and policy clamps maxParallelBuilders.
+  write(path.join(box.dir, '.claude', 'auto-build-state.json'), ['not', 'an', 'object']);
+  write(path.join(box.dir, '.claude', 'auto-build-policy.json'), { maxParallelBuilders: 6 });
+  const badState = await gatherStatus({ configDir: box.target, cwd: box.dir, now: NOW });
+  assert.equal(badState.project.activeRun.hasState, true);
+  assert.equal(badState.project.activeRun.valid, false);
+  // codex:plus has maxParallelBuilders=1, so policy 6 must clamp to 1.
+  assert.equal(badState.project.policy.summary, 'maxParallelBuilders=1');
 });
 
 test('computeHealthWarnings includes rotated .1 ledger and respects minimum 5-dispatch threshold', (t) => {

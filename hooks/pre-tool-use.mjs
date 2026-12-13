@@ -41,10 +41,11 @@ function hasBraceList(arg) {
 
 const WHOLE_VAR = /^(?:\$(?:(?:env:)?[a-z_]\w*|\d+|[@*]|\{[^}]+\})|%[a-z_]\w*%)$/i;
 
-/** Absolute, home, substituted, brace list, bare variable, current/parent dir, "*", dot-file glob, or .git. */
+/** Absolute, home, drive-relative protected, substituted, brace list, bare variable, current/parent dir, "*", dot-file glob, or .git. */
 function isProtectedTarget(arg) {
   const providerSplit = arg.indexOf('::');
   if (providerSplit >= 0 && isProtectedTarget(arg.slice(providerSplit + 2))) return true;
+  if (/^[a-z]:/i.test(arg) && isProtectedTarget(arg.slice(2))) return true;
   if (/^(?:[/\\~]|[a-z]:(?:[\\/]|$)|\$\{?(?:env:)?(?:home|userprofile|systemdrive|systemroot|windir)(?!\w)|%(?:userprofile|systemdrive|systemroot|windir)%)|\$\(|`/i.test(arg)) return true;
   if (hasBraceList(arg)) return true;
   const relative = arg.replace(/\\/g, '/').replace(/^(\.\/+)+/, '').replace(/\/+$/, '');
@@ -105,8 +106,8 @@ function isDestructiveGit(command) {
 
 const PS_REMOVE_RE = /(?:(?<![\w.-])(?:[a-z0-9_.]*\\)?remove-item|(?<![\w./\\-])(?:ri|rd|rmdir|del|erase))["']?(?=[\s<>])/gi;
 const PS_TOKENS = [
-  /(\d*(?:&>>?|>>?&?|<+))|([\n;&|])|((?:"(?:`.|""|[^"`])*"|'[^']*'|\$\((?:[^()]|\([^()]*\))*\)|\$\(|[^\s;&|<>`"']|["'])+)/g,
-  /(\d*(?:&>>?|>>?&?|<+))|([\n;&|])|((?:\$\((?:[^()]|\([^()]*\))*\)|\$\(|[^\s;&|<>`])+)/g,
+  /(\d*(?:&>>?|>>?&?|<+))|([\n;&|{})])|((?:"(?:`.|""|[^"`])*"|'[^']*'|\$\{[^}]+\}|[@$]?\((?:[^()]|\([^()]*\))*\)|\$\(|[^\s;&|<>(){}`"']|["'])+)/g,
+  /(\d*(?:&>>?|>>?&?|<+))|([\n;&|{})])|((?:\$\{[^}]+\}|[@$]?\((?:[^()]|\([^()]*\))*\)|\$\(|[^\s;&|<>(){}`])+)/g,
 ];
 // Unambiguous PowerShell prefix of -Recurse (-r .. -recurse), excluding explicit :$false / :0.
 const PS_RECURSE_RE = /^-(?:r(?:e(?:c(?:u(?:r(?:s(?:e)?)?)?)?)?)?)(?::(?:\$true|1))?$/i;
@@ -118,14 +119,19 @@ const PS_NON_PATH_VALUE_OPTS = new Set([
   '-outvariable', '-ov', '-outbuffer', '-ob', '-pipelinevariable', '-pv', '-progressaction',
 ]);
 
+/** PowerShell targets also block parenthesized command substitutions like `(Get-Location)` or `(pwd)`. */
+function isPsProtectedTarget(arg) {
+  return /^\(.*\)$/.test(arg) || isProtectedTarget(arg);
+}
+
 function splitPsTargets(raw) {
-  // Strip PowerShell array wrapper `@(` ... `)` and split comma-separated path items without breaking inside quotes.
+  // Strip outer PowerShell array wrapper `@(` ... `)` and split comma-separated path items without breaking inside quotes or parens.
   let text = raw.trim();
-  if (text.startsWith('@(')) text = text.slice(2);
-  if (text.endsWith(')') && !text.includes('$(')) text = text.slice(0, -1);
+  if (text.startsWith('@(') && text.endsWith(')')) text = text.slice(2, -1);
   const parts = [];
   let cur = '';
   let quote = null;
+  let parenDepth = 0;
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i];
     if (quote) {
@@ -134,7 +140,13 @@ function splitPsTargets(raw) {
     } else if (ch === '"' || ch === "'") {
       quote = ch;
       cur += ch;
-    } else if (ch === ',') {
+    } else if (ch === '(') {
+      parenDepth += 1;
+      cur += ch;
+    } else if (ch === ')') {
+      if (parenDepth > 0) parenDepth -= 1;
+      cur += ch;
+    } else if (ch === ',' && parenDepth === 0) {
       parts.push(cur);
       cur = '';
     } else {
@@ -143,13 +155,14 @@ function splitPsTargets(raw) {
   }
   if (cur) parts.push(cur);
   return parts
-    .map((part) => part.trim().replace(/^@\(/, '').replace(/\)$/, '').replace(/["']/g, ''))
+    .map((part) => part.trim().replace(/["']/g, ''))
     .filter(Boolean);
 }
 
 /** True when any PowerShell recursive removal (Remove-Item/ri/rd/rmdir/del/erase with -Recurse/-r) has a protected target. */
 function removesProtectedPowerShell(command) {
-  const text = command.replace(/`\r?\n/g, ' ');
+  // Strip PowerShell line continuations and `<# ... #>` block comments before scanning.
+  const text = command.replace(/`\r?\n/g, ' ').replace(/<#[\s\S]*?#>/g, ' ');
   const removals = [...text.matchAll(PS_REMOVE_RE)];
   if (removals.length * text.length > SCAN_LIMIT) return true;
   return removals.some((hit) => {
@@ -169,7 +182,7 @@ function removesProtectedPowerShell(command) {
             skipNext = false;
           } else if (expectPath) {
             expectPath = false;
-            if (splitPsTargets(word).some(isProtectedTarget)) dangerous = true;
+            if (splitPsTargets(word).some(isPsProtectedTarget)) dangerous = true;
           } else if (options && arg === '--') {
             options = false;
           } else if (options && /^-./.test(arg)) {
@@ -179,7 +192,7 @@ function removesProtectedPowerShell(command) {
               const pathMatch = arg.match(PS_PATH_OPT_RE);
               if (pathMatch) {
                 if (pathMatch[1] !== undefined) {
-                  if (splitPsTargets(pathMatch[1]).some(isProtectedTarget)) dangerous = true;
+                  if (splitPsTargets(pathMatch[1]).some(isPsProtectedTarget)) dangerous = true;
                 } else {
                   expectPath = true;
                 }
@@ -189,7 +202,7 @@ function removesProtectedPowerShell(command) {
                 if (colon < 0 && PS_NON_PATH_VALUE_OPTS.has(optName)) skipNext = true;
               }
             }
-          } else if (splitPsTargets(word).some(isProtectedTarget)) {
+          } else if (splitPsTargets(word).some(isPsProtectedTarget)) {
             dangerous = true;
           }
         }

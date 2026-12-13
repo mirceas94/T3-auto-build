@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license">
 </p>
 
-Type `$auto-build <task>` in T3 Code to plan, build, test, and review a coding task across the AI subscriptions you already pay for. It splits larger tasks into safe parallel steps. All but tiny changes are reviewed by a different model when one is available; tiny edits are self-checked, and `--no-audit` skips review. Before delegating, it checks temporary pauses after quota limits and remaining quota, so work stays away from models you are out of quota on. Built-in safety hooks also block common destructive commands (such as recursive `rm` on broad paths or `git push --force` / `git reset --hard`) and edits to secret files like `.env` or private keys. Hooks only run on Claude sessions (via `~/.claude/settings.json`) and check only Claude's Bash and file-edit tools: PowerShell commands such as `Remove-Item`, and shell writes to `.env`, are not blocked. They are a safety net against common mistakes, not a security sandbox.
+Type `$auto-build <task>` in T3 Code to plan, build, test, and review a coding task across the AI subscriptions you already pay for. It splits larger tasks into safe parallel steps. All but tiny changes are reviewed by a different model when one is available; tiny edits are self-checked, and `--no-audit` skips review. Before delegating, it checks temporary pauses after quota limits and remaining quota, so work stays away from models you are out of quota on. Built-in safety hooks also block common destructive commands (such as recursive `rm` or PowerShell `Remove-Item -Recurse` on broad paths, and `git push --force` / `git reset --hard`) and edits to secret files like `.env` or private keys. Hooks only run on Claude sessions (via `~/.claude/settings.json`) and check only Claude's Bash and file-edit tools: shell writes to `.env`, `find -delete`, and obfuscated commands are not blocked. They are a safety net against common mistakes, not a security sandbox.
 
 ## Table of Contents
 
@@ -148,7 +148,7 @@ npx t3-auto-build@3.2.1 init --claude-tier max --codex-tier plus --antigravity-t
 ```text
 provider    | tier | CLI | models (standard)                                                   | scarce overflow                    | max parallel
 claude      | max  | yes | claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5                | claude-fable-5-2                   | 2
-codex       | plus | yes | gpt-6-luna, gpt-6.1-terra, gpt-6.3-astra, gpt-6.2-sol, gpt-6.1-sol  | gpt-6.2-astra, gpt-6-astra         | 1
+codex       | plus | yes | gpt-6.3-astra, gpt-6.2-sol, gpt-6.1-sol, gpt-6.1-terra, gpt-6-luna  | gpt-6.2-astra, gpt-6-astra         | 1
 antigravity | pro  | yes | gemini-4-hydrogen, gemini-4-neon, gemini-4-carbon                   | claude-sonnet-5-5, claude-opus-5-5 | 2
 parent: opus (medium)
 max parallel builders: 5
@@ -196,12 +196,12 @@ tier.
 | codex | `none` | no | – | – | 0 | no Codex subscription selected |
 | codex | `free` | yes | `gpt-6-luna` | – | 1 | – |
 | codex | `go` | yes | `gpt-6-luna` | – | 1 | – |
-| codex | `plus` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol` | `gpt-6.2-astra`, `gpt-6-astra` | 1 | – |
-| codex | `pro-100` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol` | `gpt-6.2-astra`, `gpt-6-astra` | 2 | – |
-| codex | `pro-200` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol` | `gpt-6.2-astra`, `gpt-6-astra` | 2 | – |
-| codex | `pro-500` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol` | `gpt-6.2-astra`, `gpt-6-astra` | 3 | – |
-| codex | `business` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol` | `gpt-6.2-astra`, `gpt-6-astra` | 2 | – |
-| codex | `api` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol` | `gpt-6.2-astra`, `gpt-6-astra` | 3 | API usage is billed per token |
+| codex | `plus` | yes | `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-luna` | `gpt-6.2-astra`, `gpt-6-astra` | 1 | – |
+| codex | `pro-100` | yes | `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-luna` | `gpt-6.2-astra`, `gpt-6-astra` | 2 | – |
+| codex | `pro-200` | yes | `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-luna` | `gpt-6.2-astra`, `gpt-6-astra` | 2 | – |
+| codex | `pro-500` | yes | `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-luna` | `gpt-6.2-astra`, `gpt-6-astra` | 3 | – |
+| codex | `business` | yes | `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-luna` | `gpt-6.2-astra`, `gpt-6-astra` | 2 | – |
+| codex | `api` | yes | `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-luna` | `gpt-6.2-astra`, `gpt-6-astra` | 3 | API usage is billed per token |
 | antigravity | `none` | no | – | – | 0 | no Antigravity subscription selected |
 | antigravity | `free` | yes | `gemini-4-hydrogen` | – | 1 | – |
 | antigravity | `plus` | yes | `gemini-4-hydrogen` | – | 1 | – |

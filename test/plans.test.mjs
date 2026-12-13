@@ -106,7 +106,7 @@ test('rosters per tier', () => {
   assert.deepEqual(ids('claude', 'team-premium'), ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2']);
   for (const id of ['plus', 'pro-100', 'pro-200', 'pro-500', 'business', 'api']) {
     assert.deepEqual(ids('codex', id), [
-      'gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-sol', 'gpt-6.2-astra', 'gpt-6-astra',
+      'gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-luna', 'gpt-6.2-astra', 'gpt-6-astra',
     ], id);
   }
   assert.equal(MODELS['gpt-6.3-astra'].pool, 'standard');

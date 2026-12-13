@@ -123,9 +123,31 @@ test('matchPolicyGlob matches relative globs deterministically without backtrack
   assert.equal(matchPolicyGlob(`${'a'.repeat(80)}b`, `${'a*'.repeat(25)}c`), false);
   assert.ok(Date.now() - start < 200);
 
-  const extracted = baselinePaths([' M hooks/pre-tool-use.mjs', 'R  lib/old.mjs -> lib/auth/new.mjs', '?? README.md']);
-  assert.deepEqual(extracted, ['hooks/pre-tool-use.mjs', 'lib/old.mjs', 'lib/auth/new.mjs', 'README.md']);
-  assert.deepEqual(matchingStrictPaths(extracted, ['hooks/**', 'lib/auth/**']), ['hooks/pre-tool-use.mjs', 'lib/auth/new.mjs']);
+  const extracted = baselinePaths([
+    ' M hooks/pre-tool-use.mjs',
+    'R  lib/old.mjs -> lib/auth/new.mjs',
+    '?? "hooks/my guard.mjs"',
+    ' M "src/auth/login form.tsx"',
+    'R  "lib/a -> b.mjs" -> "hooks/quoted \\"file\\".mjs"',
+    '?? README.md',
+  ]);
+  assert.deepEqual(extracted, [
+    'hooks/pre-tool-use.mjs',
+    'lib/old.mjs',
+    'lib/auth/new.mjs',
+    'hooks/my guard.mjs',
+    'src/auth/login form.tsx',
+    'lib/a -> b.mjs',
+    'hooks/quoted "file".mjs',
+    'README.md',
+  ]);
+  assert.deepEqual(matchingStrictPaths(extracted, ['hooks/**', 'lib/auth/**', 'src/auth/**']), [
+    'hooks/pre-tool-use.mjs',
+    'lib/auth/new.mjs',
+    'hooks/my guard.mjs',
+    'src/auth/login form.tsx',
+    'hooks/quoted "file".mjs',
+  ]);
 });
 
 test('applyRepoPolicy only tightens and never relaxes global limits or complexity', () => {
@@ -163,6 +185,18 @@ test('applyRepoPolicy only tightens and never relaxes global limits or complexit
   assert.equal(tighter.effectiveMaxParallelBuilders, 2);
   assert.deepEqual(tighter.errors, []);
   assert.match(summarizePolicy(tighter), /maxParallelBuilders=2/);
+
+  // Legacy v1 configs (null/undefined globalMax -> default 2) and explicit 0 cannot be raised by policy.
+  const v1Clamped = applyRepoPolicy(
+    validateRepoPolicy({ maxParallelBuilders: 6 }).policy,
+    { globalMaxParallelBuilders: null, flags: [], baseline: [] },
+  );
+  assert.equal(v1Clamped.effectiveMaxParallelBuilders, 2);
+  const zeroClamped = applyRepoPolicy(
+    validateRepoPolicy({ maxParallelBuilders: 6 }).policy,
+    { globalMaxParallelBuilders: 0, flags: [], baseline: [] },
+  );
+  assert.equal(zeroClamped.effectiveMaxParallelBuilders, 0);
 });
 
 test('loadRepoPolicy handles absent, BOM/CRLF, oversized, malformed, and symlinked policy files safely', (t) => {
@@ -246,13 +280,13 @@ test('preflight and doctor surface valid and invalid repo policies and enforce r
   assert.equal(cliBad.status, 2);
   assert.match(cliBad.stdout, /invalid repo policy.*unknown policy key/);
 
-  // Doctor reports valid and invalid policies in cwd.
+  // Doctor reports valid and invalid policies in cwd (clamping maxParallelBuilders to global config cap 1).
   const docBox = sandbox(t);
   assert.equal(docBox.cli('init', '--yes', '--claude-tier', 'pro').status, 0);
-  write(path.join(docBox.dir, '.claude', 'auto-build-policy.json'), { minLevel: 'L3', requireDualAudit: true });
+  write(path.join(docBox.dir, '.claude', 'auto-build-policy.json'), { minLevel: 'L3', maxParallelBuilders: 6, requireDualAudit: true });
   const okLines = [];
   assert.equal(doctor(docBox.target, { cwd: docBox.dir, log: (l) => okLines.push(l) }), 0, okLines.join('\n'));
-  assert.ok(okLines.some((l) => /^ok\s+.*auto-build-policy\.json is valid/.test(l)), okLines.join('\n'));
+  assert.ok(okLines.some((l) => /^ok\s+.*auto-build-policy\.json is valid \(minLevel=L3, maxParallelBuilders=1, requireDualAudit=true\)/.test(l)), okLines.join('\n'));
 
   write(path.join(docBox.dir, '.claude', 'auto-build-policy.json'), { unknownKey: 1 });
   const failLines = [];
