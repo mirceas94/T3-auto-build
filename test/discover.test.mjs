@@ -94,7 +94,9 @@ test('discover reports drift, missing models and versions', async () => {
     { provider: 'codex', model: 'gpt-7-nova', family: 'gpt-nova', version: '7' },
     { provider: 'codex', model: 'gpt-5.5', family: null, version: null },
   ]);
-  assert.deepEqual(result.missingConfigured, ['codex:gpt-6.1-terra', 'codex:gpt-6.1-sol', 'codex:gpt-6.2-sol', 'codex:gpt-6-astra', 'codex:gpt-6.2-astra']);
+  assert.deepEqual(result.missingConfigured, [
+    'codex:gpt-6.1-terra', 'codex:gpt-6.3-astra', 'codex:gpt-6.2-sol', 'codex:gpt-6.1-sol', 'codex:gpt-6.2-astra', 'codex:gpt-6-astra',
+  ]);
   assert.deepEqual(result.models['codex:gpt-6-luna'], { status: 'available', source: 'discover', checkedAt: iso(0) });
 });
 

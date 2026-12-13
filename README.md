@@ -146,10 +146,10 @@ npx t3-auto-build@3.2.1 init --claude-tier max --codex-tier plus --antigravity-t
 `init` prints what it resolved:
 
 ```text
-provider    | tier | CLI | models (standard)                                    | scarce overflow                    | max parallel
-claude      | max  | yes | claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5 | claude-fable-5-2                   | 2
-codex       | plus | yes | gpt-6-luna, gpt-6.1-terra, gpt-6.1-sol, gpt-6.2-sol  | gpt-6-astra, gpt-6.2-astra         | 1
-antigravity | pro  | yes | gemini-4-hydrogen, gemini-4-neon, gemini-4-carbon    | claude-sonnet-5-5, claude-opus-5-5 | 2
+provider    | tier | CLI | models (standard)                                                   | scarce overflow                    | max parallel
+claude      | max  | yes | claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5                | claude-fable-5-2                   | 2
+codex       | plus | yes | gpt-6-luna, gpt-6.1-terra, gpt-6.3-astra, gpt-6.2-sol, gpt-6.1-sol  | gpt-6.2-astra, gpt-6-astra         | 1
+antigravity | pro  | yes | gemini-4-hydrogen, gemini-4-neon, gemini-4-carbon                   | claude-sonnet-5-5, claude-opus-5-5 | 2
 parent: opus (medium)
 max parallel builders: 5
 ```
@@ -195,12 +195,12 @@ tier.
 | codex | `none` | no | – | – | 0 | no Codex subscription selected |
 | codex | `free` | yes | `gpt-6-luna` | – | 1 | – |
 | codex | `go` | yes | `gpt-6-luna` | – | 1 | – |
-| codex | `plus` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6.2-sol` | `gpt-6-astra`, `gpt-6.2-astra` | 1 | – |
-| codex | `pro-100` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6.2-sol` | `gpt-6-astra`, `gpt-6.2-astra` | 2 | – |
-| codex | `pro-200` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6.2-sol` | `gpt-6-astra`, `gpt-6.2-astra` | 2 | – |
-| codex | `pro-500` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6.2-sol` | `gpt-6-astra`, `gpt-6.2-astra` | 3 | – |
-| codex | `business` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6.2-sol` | `gpt-6-astra`, `gpt-6.2-astra` | 2 | – |
-| codex | `api` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6.2-sol` | `gpt-6-astra`, `gpt-6.2-astra` | 3 | API usage is billed per token |
+| codex | `plus` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol` | `gpt-6.2-astra`, `gpt-6-astra` | 1 | – |
+| codex | `pro-100` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol` | `gpt-6.2-astra`, `gpt-6-astra` | 2 | – |
+| codex | `pro-200` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol` | `gpt-6.2-astra`, `gpt-6-astra` | 2 | – |
+| codex | `pro-500` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol` | `gpt-6.2-astra`, `gpt-6-astra` | 3 | – |
+| codex | `business` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol` | `gpt-6.2-astra`, `gpt-6-astra` | 2 | – |
+| codex | `api` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol` | `gpt-6.2-astra`, `gpt-6-astra` | 3 | API usage is billed per token |
 | antigravity | `none` | no | – | – | 0 | no Antigravity subscription selected |
 | antigravity | `free` | yes | `gemini-4-hydrogen` | – | 1 | – |
 | antigravity | `plus` | yes | `gemini-4-hydrogen` | – | 1 | – |
@@ -215,12 +215,15 @@ tier.
   unless you pass `--allow-usage-credits`.
 - Ladders are ordered by capability for each slot. Every model has a band per slot in `lib/plans.mjs`
   (3 frontier, 2 strong, 1 fallback, 0 last resort). Providers take turns only inside a band, so
-  Builder A (UI, multi-file) starts with Claude Opus 5.5 and Builder B (algorithms, debugging) with
-  the band-3 algorithm models. Triage models (Haiku, Luna) trail every capable builder. Gemini 4
-  Carbon plans and audits only; it never builds or tests.
-- Scarce models come last, as overflow or escalation. On Codex `plus`, `gpt-6-astra` and
-  `gpt-6.2-astra` are in the scarce `astra` overflow pool due to tight rolling limits
-  (~5–45 local tasks per 5-hour window plus weekly cap).
+  Builder A (UI, multi-file) starts with Claude Opus 5.5 and GPT-6.3 Astra, and Builder B
+  (algorithms, debugging) starts with the band-3 algorithm models (`gpt-6.3-astra`, Gemini 4 Neon,
+  Claude Sonnet 5.5, `gpt-6.2-sol`, Claude Opus 5.5). Triage models (Haiku, Luna) trail every
+  capable builder. Gemini 4 Carbon plans and audits only; it never builds or tests.
+- Scarce models come last, as overflow or escalation. On Codex `plus`, `gpt-6.3-astra` sits in the
+  `standard` pool (OpenAI tripled its included allowance to ~18–150 local messages per 5-hour window;
+  it runs audits at `high` effort and avoids Persistent mode in subagent waves), while `gpt-6.2-astra`
+  and `gpt-6-astra` stay in the scarce `astra` overflow pool due to tight rolling limits (~5–50 local
+  tasks per 5-hour window).
 - An existing config keeps its ladders and models after a package update. `init --reset-ladders`
   rebuilds them from the current catalog for your saved tiers, after a backup.
 
