@@ -131,6 +131,9 @@ test('PowerShell recursive deletion guards match POSIX rm -rf parity while allow
     "Remove-Item -Recurse 'dist',@('C:\\')",
     "Remove-Item -Recurse -Path:dist,@('~')",
     'Remove-Item -Recurse: $true .',
+    'Remove-Item -Recurse -Filter:"" .',
+    "Remove-Item -Recurse -Exclude:'' ~",
+    'pwsh -Command \'Remove-Item -Recurse -Filter:"" C:\\\'',
   ];
   for (const command of blocked) {
     const result = invoke(box, bash(command));

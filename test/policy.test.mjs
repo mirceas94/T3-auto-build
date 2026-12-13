@@ -302,6 +302,13 @@ test('preflight and doctor surface valid and invalid repo policies and enforce r
   assert.equal(savedBlocked.saved.stashed, null);
   assert.deepEqual(JSON.parse(fs.readFileSync(activeStateFile, 'utf8')).remaining, ['keep active']);
   assert.ok(fs.existsSync(savedStateFile), 'blocked saved run must stay untouched');
+
+  // --dry-run --resume <cleanSavedId> must NOT inherit --no-audit from an unrelated active state.
+  const cleanSavedId = '2026-12-12T11-00-00-000Z';
+  write(activeStateFile, { flags: ['--no-audit'], remaining: ['active'] });
+  write(path.join(box.dir, '.claude', 'auto-build-saved', cleanSavedId, 'auto-build-state.json'), { flags: [], remaining: ['clean'] });
+  const dryClean = await box.preflight({ flags: `--dry-run --resume ${cleanSavedId}` });
+  assert.deepEqual(dryClean.errors, []);
   fs.rmSync(activeStateFile);
   fs.rmSync(path.join(box.dir, '.claude', 'auto-build-saved'), { recursive: true, force: true });
 

@@ -339,12 +339,12 @@ function removesProtectedPowerShell(command) {
           } else if (options && /^-./.test(arg)) {
             if (PS_RECURSE_RE.test(arg)) {
               recursive = true;
-            } else if (PS_RECURSE_COLON_RE.test(arg)) {
+            } else if (PS_RECURSE_COLON_RE.test(arg) && word.endsWith(':')) {
               expectRecurseBool = true;
             } else {
               const pathMatch = word.match(PS_PATH_OPT_RE) ?? arg.match(PS_PATH_OPT_RE);
               if (pathMatch) {
-                if (pathMatch[1] !== undefined && pathMatch[1] !== '') {
+                if (pathMatch[1] !== undefined && (pathMatch[1] !== '' || !word.endsWith(':'))) {
                   if (splitPsTargets(pathMatch[1]).some(isPsProtectedTarget)) dangerous = true;
                 } else {
                   expectPath = true;
@@ -352,7 +352,7 @@ function removesProtectedPowerShell(command) {
               } else {
                 const colon = arg.indexOf(':');
                 const optName = (colon >= 0 ? arg.slice(0, colon) : arg).toLowerCase();
-                if ((colon < 0 || colon === arg.length - 1) && PS_NON_PATH_VALUE_OPTS.has(optName)) skipNext = true;
+                if ((colon < 0 || word.endsWith(':')) && PS_NON_PATH_VALUE_OPTS.has(optName)) skipNext = true;
               }
             }
           } else if (splitPsTargets(word).some(isPsProtectedTarget)) {
