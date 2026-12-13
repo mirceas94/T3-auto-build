@@ -23,6 +23,7 @@ import {
   cleanRuns, clearLessons, formatLessonsClear, formatLessonsList, formatRunShow, formatRunsClean, formatRunsList,
   listLessons, listRuns, showRun,
 } from '../lib/runs.mjs';
+import { formatStatus, gatherStatus } from '../lib/status.mjs';
 import { formatStats, recordTrace, summarizeStats } from '../lib/telemetry.mjs';
 import { AVAILABILITY_FILE, CONFIG_FILE, loadConfig, parseJson, readAvailability, readJson } from '../hooks/_shared.mjs';
 
@@ -50,6 +51,7 @@ Commands:
   ref <topic>                  print reference text: ${REF_TOPICS.join(' | ')}
   trace record [json]          append one step to the run ledger (JSON or field flags)
   stats                        summarize the run ledger
+  status                       unified read-only summary (versions, quota, locks, drift, runs, stats)
   doctor                       check installation, tiers, cache, and drift
   uninstall                    remove what init installed, keeping your edits
 
@@ -161,6 +163,11 @@ stats only:
   --days <n>                   window in days (default 30)
   --json                       print machine-readable results
 
+status only:
+  --cwd <dir>                  project dir to inspect (default: current dir)
+  --refresh                    refresh live quota windows instead of using cache
+  --json                       print machine-readable results
+
 doctor only:
   --fix                        repair what can be repaired (--yes skips the prompt)
   --cwd <dir>                  project dir to check
@@ -194,6 +201,7 @@ const COMMAND_FLAGS = {
   'lessons list': ['cwd', 'json'],
   'lessons clear': ['cwd', 'json'],
   ref: [], 'trace record': TRACE_FLAGS, stats: ['days', 'json'],
+  status: ['cwd', 'refresh', 'json'],
   'check-models': ['refresh', 'probe-scarce', 'recheck-locks', 'json'],
   'sync-models': ['dry-run', 'providers', 'yes', 'auto', 'force', 'refresh', 'probe-scarce', 'apply'],
   'availability mark': ['ttl', 'reason'], 'availability status': [],
@@ -457,6 +465,11 @@ function stats(target, flags) {
   console.log(flags.json ? JSON.stringify(summary, null, 2) : formatStats(summary));
 }
 
+async function statusCmd(target, flags) {
+  const result = await gatherStatus({ configDir: target, cwd: projectDir(flags.cwd), refresh: Boolean(flags.refresh) });
+  console.log(flags.json ? JSON.stringify(result, null, 2) : formatStatus(result));
+}
+
 async function main(argv) {
   const { flags, positional } = parseArgs(argv);
   if (flags.help) return console.log(USAGE);
@@ -488,6 +501,7 @@ async function main(argv) {
   else if (command === 'ref') console.log(getReference(rest[0], { configDir: target }));
   else if (command === 'trace record') trace(target, rest[0], flags);
   else if (command === 'stats') stats(target, flags);
+  else if (command === 'status') await statusCmd(target, flags);
   else if (command === 'uninstall') uninstall(target);
   else if (command === 'check-models') await check(target, flags);
   else if (command === 'availability mark' || command === 'availability status') availability(command.slice('availability '.length), target, rest, flags);
