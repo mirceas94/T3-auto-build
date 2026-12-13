@@ -166,6 +166,7 @@ npx t3-auto-build@3.2.1 check-models
 
 Read-only inspection commands (no config writes, no live probes):
 
+- Unified operational summary (versions, tiers, cached quota, locks, drift, runs, lessons, 30d stats + advisory health warnings): `npx t3-auto-build@3.2.1 status`
 - Active quota cooldown locks: `npx t3-auto-build@3.2.1 quota status`
 - Availability cache age, model status, and drift counts: `npx t3-auto-build@3.2.1 availability status`
 - Preview model drift promotions without probing or writing: `npx t3-auto-build@3.2.1 sync-models --apply --dry-run`
@@ -619,6 +620,7 @@ t3-auto-build quota clear <subject> [--keep-pools] | --all
 t3-auto-build quota check [subject] [--refresh] [--on-error] [--claude-usage] [--json]
 t3-auto-build trace record <json> | --step <name> [field flags]
 t3-auto-build stats [--days <n>] [--json]
+t3-auto-build status [--cwd <dir>] [--refresh] [--json]
 t3-auto-build doctor [--fix [--yes]] [--cwd <dir>]
 t3-auto-build uninstall
 t3-auto-build --version | --help
@@ -635,6 +637,7 @@ t3-auto-build --version | --help
 | `runs`, `lessons` | Inspect or clean `.claude/auto-build-saved/` runs and `.claude/auto-build-lessons.md` (omitted subcommand defaults to `list`). |
 | `ref` | Prints [reference text](#reference-text) for this installation. |
 | `trace record`, `stats` | Writes and summarizes the [run ledger](#run-ledger-and-stats). |
+| `status` | Unified read-only summary combining installed vs CLI version, tiers, cached quota windows (live with `--refresh`), active cooldown locks, availability/drift counts, project active/saved runs, lessons, repo policy, and 30-day stats + advisory health warnings. |
 | `check-models` | Prunes expired state, runs discovery, probes if the cache is stale. |
 | `sync-models` | Probes models and updates the allowlist, or applies drift with `--apply`. |
 | `availability mark\|status` | Sets or shows model availability. |
@@ -729,6 +732,7 @@ stops on an invalid config file or an unreadable cooldown file.
 | `quota` | `checkedAt`, `stale`, quota `windows` and pace `scores`. See [Quota](#quota). |
 | `canaries` | Locks to recheck through T3 (none with `--dry-run` in `--flags`). |
 | `warnings` | Advisory text. The [parent model](#parent-model) has a known weekly quota reading under 20%: it suggests `--budget` and never changes the parent. Empty when unknown or no parent is configured. `quota.claudeUsage: false` turns Claude quota off. |
+| `policy` | `null` without `.claude/auto-build-policy.json`; else the validated tightening-only repo policy (`minLevel`, `effectiveMinLevel`, `maxParallelBuilders`, `effectiveMaxParallelBuilders`, `strictPaths`, `matchedStrictPaths`, `requireDualAudit`). Unknown keys or `--no-audit` under `requireDualAudit: true` fail preflight with exit `2`. |
 | `baseline` | `git -c core.quotepath=false -c core.fsmonitor=false status --porcelain -uall` lines. |
 | `resume` | `null` without `.claude/auto-build-state.json`; else `valid`, `file` and `state` or `error`. The text output adds `resume: routing changed` when a saved `models` entry is not in the live ladders. |
 | `lessons` | The last 20 `- ` lines of `.claude/auto-build-lessons.md`, cleaned; `[]` without the file. |
@@ -1098,11 +1102,13 @@ PreToolUse guards:
   `.pfx`, and paths containing `id_rsa` or `id_ed25519`.
 - **Git** (`Bash`): `git push --force`/`-f`/`--mirror`, a `+ref` refspec push, and `git reset --hard`,
   including after git global options such as `-C` or `-c`.
-- **Recursive `rm`** (`Bash`; `-r`, `-rf`, `-fr`, `-r -f`, `--recursive`; `-f` not required): blocked
-  when a target starts with `/`, `\`, `~`, a drive path such as `C:/`, `$HOME` or `%USERPROFILE%`;
-  contains a command substitution or a brace list such as `{a,b}`; is a bare variable, the current
-  directory or `*`; has a `..` or `.git` segment; or is a dot-file glob such as `.*`. A command too
-  costly to scan is also blocked.
+- **Recursive deletion** (`Bash`): POSIX recursive `rm` (`-r`, `-rf`, `-fr`, `-r -f`, `--recursive`)
+  and PowerShell recursive removal (`Remove-Item`, `ri`, `rd`, `rmdir`, `del`, `erase` with `-Recurse`
+  / `-r`; `-f`/`-Force` not required): blocked when a target starts with `/`, `\`, `~`, a drive path
+  such as `C:/` or `C:\`, `$HOME`, `$env:USERPROFILE`, or `%USERPROFILE%`; contains a command
+  substitution or a brace list such as `{a,b}`; is a bare variable, the current directory (`.`), or
+  `*`; has a `..` or `.git` segment; or is a dot-file glob such as `.*`. A command too costly to scan
+  is also blocked.
 - **Delegate calls** (`delegate_task`, deferred `tool_call` wrappers targeting `delegate_task`, and
   `acp-mcp-call` / `T3_ACP_MCP_CALL` `Bash` calls), in order: [speed mode](#speed-mode-guard), provider/model
   conflict, retired, user-banned, plan-restricted, availability, per-provider allowlist (a trailing
@@ -1118,9 +1124,7 @@ destructive-command guards need no config.
   sandbox. Deferred `tool_call` wrappers and `Bash` ACP fallback calls (`acp-mcp-call`,
   `T3_ACP_MCP_CALL`) are inspected only when targeting `delegate_task` (or nested `tool_call`); ACP
   `Bash` calls require a literal JSON object payload without `$` substitution.
-- The `rm` guard matches text. Obfuscated `rm`, PowerShell removal commands such as `Remove-Item`, and
-  `find -delete` are **not** caught. Other variables are not expanded. Harmless text can match:
-  `echo rm -rf .` is blocked. A very long command with many `rm` calls is blocked unchecked; split it up.
+- The recursive deletion guard matches text for POSIX `rm` and PowerShell `Remove-Item`/`ri`/`rd`/`rmdir`/`del`/`erase` with `-Recurse`/`-r`. Obfuscated commands, `find -delete`, `xargs`, and `cmd.exe` `/s` switches are **not** caught. Other variables are not expanded. Harmless text can match: `echo rm -rf .` is blocked. A very long command with many removal calls is blocked unchecked; split it up.
 - Force flags after `git push` (`-f`, `--force…`) and `+ref` refspecs are blocked, including
   `--force-with-lease`. A branch name such as `bug-fix` is not.
 - The delegate guard reads `model` and the provider fields (`provider`, `providerInstanceId`,

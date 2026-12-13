@@ -43,7 +43,9 @@ const WHOLE_VAR = /^(?:\$(?:(?:env:)?[a-z_]\w*|\d+|[@*]|\{[^}]+\})|%[a-z_]\w*%)$
 
 /** Absolute, home, substituted, brace list, bare variable, current/parent dir, "*", dot-file glob, or .git. */
 function isProtectedTarget(arg) {
-  if (/^(?:[/\\~]|[a-z]:(?:[\\/]|$)|\$\{?(?:env:)?(?:home|userprofile)(?!\w)|%userprofile%)|\$\(|`/i.test(arg)) return true;
+  const providerSplit = arg.indexOf('::');
+  if (providerSplit >= 0 && isProtectedTarget(arg.slice(providerSplit + 2))) return true;
+  if (/^(?:[/\\~]|[a-z]:(?:[\\/]|$)|\$\{?(?:env:)?(?:home|userprofile|systemdrive|systemroot|windir)(?!\w)|%(?:userprofile|systemdrive|systemroot|windir)%)|\$\(|`/i.test(arg)) return true;
   if (hasBraceList(arg)) return true;
   const relative = arg.replace(/\\/g, '/').replace(/^(\.\/+)+/, '').replace(/\/+$/, '');
   return ['', '.'].includes(relative) || WHOLE_VAR.test(relative) || /^\*+$/.test(relative)
@@ -101,8 +103,106 @@ function isDestructiveGit(command) {
   });
 }
 
-/** True when any recursive "rm" in the command has a protected target. */
+const PS_REMOVE_RE = /(?:(?<![\w.-])(?:[a-z0-9_.]*\\)?remove-item|(?<![\w./\\-])(?:ri|rd|rmdir|del|erase))["']?(?=[\s<>])/gi;
+const PS_TOKENS = [
+  /(\d*(?:&>>?|>>?&?|<+))|([\n;&|])|((?:"(?:`.|""|[^"`])*"|'[^']*'|\$\((?:[^()]|\([^()]*\))*\)|\$\(|[^\s;&|<>`"']|["'])+)/g,
+  /(\d*(?:&>>?|>>?&?|<+))|([\n;&|])|((?:\$\((?:[^()]|\([^()]*\))*\)|\$\(|[^\s;&|<>`])+)/g,
+];
+// Unambiguous PowerShell prefix of -Recurse (-r .. -recurse), excluding explicit :$false / :0.
+const PS_RECURSE_RE = /^-(?:r(?:e(?:c(?:u(?:r(?:s(?:e)?)?)?)?)?)?)(?::(?:\$true|1))?$/i;
+const PS_PATH_OPT_RE = /^-(?:p(?:a(?:t(?:h)?)?)?|l(?:i(?:t(?:e(?:r(?:a(?:l(?:p(?:a(?:t(?:h)?)?)?)?)?)?)?)?)?)?|lp|pspath)(?::(.*))?$/i;
+const PS_NON_PATH_VALUE_OPTS = new Set([
+  '-filter', '-include', '-exclude', '-stream', '-credential',
+  '-erroraction', '-ea', '-warningaction', '-wa', '-informationaction', '-ia',
+  '-errorvariable', '-ev', '-warningvariable', '-wv', '-informationvariable', '-iv',
+  '-outvariable', '-ov', '-outbuffer', '-ob', '-pipelinevariable', '-pv', '-progressaction',
+]);
+
+function splitPsTargets(raw) {
+  // Strip PowerShell array wrapper `@(` ... `)` and split comma-separated path items without breaking inside quotes.
+  let text = raw.trim();
+  if (text.startsWith('@(')) text = text.slice(2);
+  if (text.endsWith(')') && !text.includes('$(')) text = text.slice(0, -1);
+  const parts = [];
+  let cur = '';
+  let quote = null;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      cur += ch;
+      if (ch === quote) quote = null;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+      cur += ch;
+    } else if (ch === ',') {
+      parts.push(cur);
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur) parts.push(cur);
+  return parts
+    .map((part) => part.trim().replace(/^@\(/, '').replace(/\)$/, '').replace(/["']/g, ''))
+    .filter(Boolean);
+}
+
+/** True when any PowerShell recursive removal (Remove-Item/ri/rd/rmdir/del/erase with -Recurse/-r) has a protected target. */
+function removesProtectedPowerShell(command) {
+  const text = command.replace(/`\r?\n/g, ' ');
+  const removals = [...text.matchAll(PS_REMOVE_RE)];
+  if (removals.length * text.length > SCAN_LIMIT) return true;
+  return removals.some((hit) => {
+    const rest = text.slice(hit.index + hit[0].length);
+    return PS_TOKENS.some((tokens) => {
+      let redirected = false;
+      let options = true;
+      let skipNext = false;
+      let expectPath = false;
+      let recursive = false;
+      let dangerous = false;
+      for (const [, redirect, separator, word] of rest.matchAll(tokens)) {
+        if (separator || word?.startsWith('#')) break;
+        if (word && !redirected) {
+          const arg = word.replace(/["']/g, '');
+          if (skipNext) {
+            skipNext = false;
+          } else if (expectPath) {
+            expectPath = false;
+            if (splitPsTargets(word).some(isProtectedTarget)) dangerous = true;
+          } else if (options && arg === '--') {
+            options = false;
+          } else if (options && /^-./.test(arg)) {
+            if (PS_RECURSE_RE.test(arg)) {
+              recursive = true;
+            } else {
+              const pathMatch = arg.match(PS_PATH_OPT_RE);
+              if (pathMatch) {
+                if (pathMatch[1] !== undefined) {
+                  if (splitPsTargets(pathMatch[1]).some(isProtectedTarget)) dangerous = true;
+                } else {
+                  expectPath = true;
+                }
+              } else {
+                const colon = arg.indexOf(':');
+                const optName = (colon >= 0 ? arg.slice(0, colon) : arg).toLowerCase();
+                if (colon < 0 && PS_NON_PATH_VALUE_OPTS.has(optName)) skipNext = true;
+              }
+            }
+          } else if (splitPsTargets(word).some(isProtectedTarget)) {
+            dangerous = true;
+          }
+        }
+        redirected = Boolean(redirect);
+      }
+      return recursive && dangerous;
+    });
+  });
+}
+
+/** True when any recursive "rm" or PowerShell recursive removal in the command has a protected target. */
 function removesProtected(command) {
+  if (removesProtectedPowerShell(command)) return true;
   const text = command.replace(/\\\r?\n/g, ' ');
   const removals = [...text.matchAll(/(?<![\w.-])rm(?:\.exe)?["']?(?=[\s<>])/gi)];
   // Each rm rescans the rest of the command, so one too costly to check before the hook times out is blocked.

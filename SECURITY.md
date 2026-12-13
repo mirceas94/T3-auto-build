@@ -31,7 +31,7 @@ The guards apply only when the hooks are installed and wired into `settings.json
 |---|---|---|
 | Secret files | `Edit`, `Write`, `MultiEdit` | A `file_path` for `.env` or `.env.*`, ending in `.pem`, `.key`, `.p12` or `.pfx`, or containing `id_rsa` or `id_ed25519`. An NTFS stream suffix (`:stream`, `::$DATA`) is ignored when matching |
 | Git | `Bash` | Text matching `git push` followed by `-f`, `--force` or `--mirror`, a `+ref` refspec, or `git reset --hard`, including after git global options such as `-C` or `-c` |
-| Recursive `rm` | `Bash` | A recursive `rm` aimed at an absolute, drive or home path, a command substitution, a brace list such as `{a,b}`, a bare variable, the current directory, `*`, a `..` or `.git` segment, or a dot-file glob. A command too costly to scan is also blocked |
+| Recursive deletion | `Bash` | A recursive `rm` or PowerShell recursive removal (`Remove-Item`, `ri`, `rd`, `rmdir`, `del`, `erase` with `-Recurse` / `-r`) aimed at an absolute, drive or home path (`~`, `$HOME`, `$env:USERPROFILE`, `%USERPROFILE%`, `C:\`), a command substitution, a brace list such as `{a,b}`, a bare variable, the current directory (`.`), `*`, a `..` or `.git` segment, or a dot-file glob. A command too costly to scan is also blocked |
 | Speed modes | `delegate_task`, `tool_call`, `Bash` (ACP) | A fast or priority mode, unless the config sets `allowFastModes` |
 | Provider conflicts | `delegate_task`, `tool_call`, `Bash` (ACP) | Two different known providers, or a model on a provider that does not host it |
 | Retired models | `delegate_task`, `tool_call`, `Bash` (ACP) | A retired model, whatever the config allows |
@@ -93,6 +93,20 @@ does not enable it.
 - An alias never replaces a `modelIds` entry already in the config.
 - Any validation error drops the whole file except a well-formed `retiredModels` list, with a warning.
 
+### Repository policy (`.claude/auto-build-policy.json`)
+
+An optional per-repository `<project>/.claude/auto-build-policy.json` is strictly declarative and
+**tightening-only**:
+
+- Allowed keys are `minLevel` (`L1`, `L2`, `L3`), `maxParallelBuilders` (integer `1..6`, applied as
+  `Math.min(globalMax, policyMax)`), `strictPaths` (relative path globs forcing `L3`), and
+  `requireDualAudit` (boolean blocking `--no-audit` in `preflight`). Any unknown key or invalid value
+  is rejected fail-closed by `preflight` and `doctor`.
+- It never executes commands, never modifies allowlists, models, or retired/banned lists, and never
+  relaxes user flags (`--fast`, `--no-audit`, `--no-tests`, `allowFastModes`, `allowUsageCredits`).
+- Symlinked `.claude` directories or `auto-build-policy.json` files (or files exceeding 64 KiB) are
+  refused without following links outside the project.
+
 ### Fail-open behavior
 
 - Empty or unparsable hook input, and unexpected errors inside the hook, allow the tool call.
@@ -117,7 +131,7 @@ does not enable it.
 Bypasses of the following kinds are known limits, not vulnerabilities:
 
 - Obfuscated or indirect shell commands, including scripts that delete files.
-- PowerShell removal commands such as `Remove-Item`, `find -delete`, and `xargs` feeding `rm`.
+- Non-`rm`/non-PowerShell removal commands such as `find -delete`, `xargs` feeding `rm`, and `cmd.exe` `/s` switches.
 - Targets in variable paths with suffixes (such as `$DIR/sub`). Variables are not expanded; bare variable
   targets are blocked, while prefixed paths are recognized only for home directory variables such as `$HOME`
   and `%USERPROFILE%`.
