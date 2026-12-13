@@ -290,6 +290,21 @@ test('preflight and doctor surface valid and invalid repo policies and enforce r
   assert.match(cliResumedBlocked.stdout, /error: --no-audit is blocked by repo policy/);
   fs.rmSync(path.join(box.dir, '.claude', 'auto-build-state.json'));
 
+  // --resume <id> targeting a saved run with --no-audit rejects WITHOUT swapping or moving active run files.
+  const savedId = '2026-12-12T10-00-00-000Z';
+  const activeStateFile = path.join(box.dir, '.claude', 'auto-build-state.json');
+  const savedStateFile = path.join(box.dir, '.claude', 'auto-build-saved', savedId, 'auto-build-state.json');
+  write(activeStateFile, { flags: [], remaining: ['keep active'] });
+  write(savedStateFile, { flags: ['--no-audit'], remaining: ['saved blocked'] });
+  const savedBlocked = await box.preflight({ flags: `--resume ${savedId}` });
+  assert.ok(savedBlocked.errors.some((e) => /--no-audit is blocked by repo policy/.test(e)));
+  assert.equal(savedBlocked.saved.restored, null);
+  assert.equal(savedBlocked.saved.stashed, null);
+  assert.deepEqual(JSON.parse(fs.readFileSync(activeStateFile, 'utf8')).remaining, ['keep active']);
+  assert.ok(fs.existsSync(savedStateFile), 'blocked saved run must stay untouched');
+  fs.rmSync(activeStateFile);
+  fs.rmSync(path.join(box.dir, '.claude', 'auto-build-saved'), { recursive: true, force: true });
+
   // Invalid policy fails preflight (exit 2) and doctor (exit 1).
   write(path.join(box.dir, '.claude', 'auto-build-policy.json'), { allowFastModes: true });
   const cliBad = box.cli('preflight', '--cwd', box.dir);

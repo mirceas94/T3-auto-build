@@ -122,6 +122,15 @@ test('PowerShell recursive deletion guards match POSIX rm -rf parity while allow
     'Write-Host "<#"; Remove-Item -Recurse . ; Write-Host "#>"',
     "echo '<#'; Remove-Item -Recurse ~; echo '#>'",
     '# <#\nRemove-Item -Recurse .\n# #>',
+    'pwsh -Command "Remove-Item <# comment #> -Recurse ."',
+    "pwsh -Command 'Remove-Item <# comment #> -Recurse .'",
+    'pwsh -Command "Write-Host \\"<#\\"; Remove-Item -Recurse . ; Write-Host \\"#>\\""',
+    'Remove-Item -Recurse dist,@(pwd)',
+    "Remove-Item -Recurse 'dist',@(Get-Location)",
+    "Remove-Item -Recurse dist,@('.')",
+    "Remove-Item -Recurse 'dist',@('C:\\')",
+    "Remove-Item -Recurse -Path:dist,@('~')",
+    'Remove-Item -Recurse: $true .',
   ];
   for (const command of blocked) {
     const result = invoke(box, bash(command));
@@ -133,7 +142,10 @@ test('PowerShell recursive deletion guards match POSIX rm -rf parity while allow
     'Remove-Item -Recurse -Force .tmp',
     'Remove-Item -Recurse -Force dist\\cache',
     "Remove-Item -Recurse @('dist', 'cache')",
+    "Remove-Item -Recurse @('dist'), 'cache'",
     'Remove-Item -Recurse build -Filter *',
+    'Remove-Item -Recurse build -Filter: *',
+    'Remove-Item -Recurse: $false .',
     'Remove-Item -Recurse build -Include *.log',
     'Remove-Item -Force .',
     'Remove-Item -Recurse:$false .',

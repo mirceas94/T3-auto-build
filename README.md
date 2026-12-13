@@ -883,7 +883,7 @@ What the v1 conversion changes:
   the new roster stay in place; others are replaced.
 - Rebuilds the rest from the tiers. Custom allowlist entries, `defaultModel`, `planRestricted` and
   `tiers` are not carried over.
-- Sets `model` and `effortLevel` in `settings.json` when absent.
+- Preserves your existing `settings.json` `model` and `effortLevel` without modifying them unasked.
 
 Existing `tier:<provider>:heavy` cooldown keys are still read.
 
@@ -1072,8 +1072,8 @@ A v1 config has no `schemaVersion` and may also use `tiers` and `planRestricted`
   changed files up first (`.bak`, then `.bak.1`, so an earlier backup is never overwritten). An identical
   file that is not in the manifest is never claimed by a plain `init`, `sync-models` or `doctor --fix`;
   `init --force` takes ownership of it, so `uninstall` removes it.
-- `settings.json`: only the four tagged hook entries, `env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` and, with
-  a parent model, `model` and `effortLevel`. Other keys and hooks are preserved. A backup
+- `settings.json`: only the four tagged hook entries, `env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` and,
+  when `--parent` is passed, `model` and `effortLevel`. Other keys and hooks are preserved. A backup
   (`settings.json.bak`, then `.bak.1`) is written only when the content changes; an identical existing
   backup is reused. Invalid JSON stops the run before any write.
 - Paths that go through a symlink or junction inside the config directory are not written or
