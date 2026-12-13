@@ -239,11 +239,12 @@ The parent is the model of the orchestrating Claude session. It needs an eligibl
 
 An `api` tier counts only with `--allow-usage-credits`.
 
-`--parent fable` selects `claude-fable-5-2`, from the scarce `fable` pool. `init` writes `model` and
-`effortLevel` to `settings.json` only when the key is absent or still holds the value it wrote
-before. Without an eligible Claude tier, no parent is set. This sets Claude Code's default session
-model; in T3 Code you can still start a `$auto-build` thread on any allowlisted model (see
-[Starting model](#starting-model)).
+`--parent <sonnet|opus|fable>` is opt-in: `init` no longer prompts for a parent model and writes
+`model` and `effortLevel` to `settings.json` only when `--parent` is passed (and only when the key
+is absent or still holds the value it wrote before). Existing users' `settings.json` values are
+preserved when re-running `init` or `upgrade` without `--parent`. `--parent fable` selects
+`claude-fable-5-2`, from the scarce `fable` pool. In T3 Code you can still start a `$auto-build`
+thread on any allowlisted model (see [Starting model](#starting-model)).
 
 ### Cross-hosted overflow
 

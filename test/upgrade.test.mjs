@@ -23,31 +23,40 @@ const run = (target, options) => {
 const quiet = { log: () => {} };
 const tiers = { claudeTier: 'max', codexTier: 'pro-200', antigravityTier: 'pro' };
 
-test('tier options write a v3 config and the parent settings', (t) => {
+test('tier options write a v3 config and touch parent settings only when --parent is explicitly passed', (t) => {
   const box = sandbox(t);
   const output = run(box.target, tiers);
   const config = json(box.path(CONFIG));
   assert.equal(config.schemaVersion, 3);
   assert.deepEqual(config.subscriptions, { claude: 'max', codex: 'pro-200', antigravity: 'pro' });
   assert.match(output, /provider +\| tier/);
+  // Without --parent, settings.json model/effortLevel are NOT modified unasked.
+  const initialSettings = json(box.path('settings.json'));
+  assert.equal(initialSettings.model, undefined);
+  assert.equal(initialSettings.effortLevel, undefined);
+
+  // Passing --parent writes model/effortLevel to settings.json and records ownership.
+  run(box.target, { ...tiers, parent: 'opus' });
   const settings = json(box.path('settings.json'));
   assert.equal(settings.model, 'claude-opus-5-5');
   assert.equal(settings.effortLevel, 'medium');
   assert.ok(json(box.path('t3-auto-build.manifest.json')).env.settings.model);
 
-  // A plain re-run keeps the config, its edits and the parent settings.
+  // A plain re-run without --parent keeps the config, its edits AND preserves existing parent settings (never undoes them).
   write(box.path(CONFIG), { ...config, ladders: { ...config.ladders, tier1: ['gpt-6-luna'] } });
   run(box.target, {});
   assert.deepEqual(json(box.path(CONFIG)).ladders.tier1, ['gpt-6-luna']);
   assert.equal(json(box.path('settings.json')).model, 'claude-opus-5-5');
+  assert.equal(json(box.path('settings.json')).effortLevel, 'medium');
   run(box.target, { subscriptions: config.subscriptions, parent: 'sonnet' });
   assert.deepEqual(json(box.path(CONFIG)).ladders.tier1, ['gpt-6-luna']);
   assert.equal(json(box.path('settings.json')).model, 'claude-sonnet-5-5');
 
-  // Flags beat prompt answers, which beat the existing config; a rebuild is backed up.
+  // Flags beat prompt answers, which beat the existing config; a rebuild without --parent preserves settings.json.
   run(box.target, { codexTier: 'plus', subscriptions: { codex: 'pro-100', antigravity: 'free' } });
   assert.deepEqual(json(box.path(CONFIG)).subscriptions, { claude: 'max', codex: 'plus', antigravity: 'free' });
   assert.equal(json(box.path(CONFIG)).parent.model, 'sonnet');
+  assert.equal(json(box.path('settings.json')).model, 'claude-sonnet-5-5');
   assert.ok(fs.existsSync(box.path(`${CONFIG}.bak`)));
 
   uninstall(box.target, () => {});
@@ -57,7 +66,7 @@ test('tier options write a v3 config and the parent settings', (t) => {
 test('a user-set settings model is preserved', (t) => {
   const box = sandbox(t);
   write(box.path('settings.json'), { model: 'my-model' });
-  run(box.target, tiers);
+  run(box.target, { ...tiers, parent: 'opus' });
   assert.equal(json(box.path('settings.json')).model, 'my-model');
   assert.equal(json(box.path('settings.json')).effortLevel, 'medium');
 });
@@ -111,7 +120,7 @@ test('upgrade converts a v1 config once, with a backup and a re-rendered skill',
   assert.ok(!next.ladders.builderA.includes('gpt-5.6-luna'));
   assert.notEqual(read(box.path(...SKILL)), skill);
   assert.match(read(box.path(...SKILL)), /claude-sonnet-5-5/);
-  assert.equal(json(box.path('settings.json')).model, 'claude-sonnet-5-5');
+  assert.equal(json(box.path('settings.json')).model, undefined);
 
   const after = tree(box.target);
   assert.equal(upgrade(box.target, quiet).upgraded, false);
