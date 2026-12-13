@@ -100,7 +100,8 @@ An optional per-repository `<project>/.claude/auto-build-policy.json` is strictl
 
 - Allowed keys are `minLevel` (`L1`, `L2`, `L3`), `maxParallelBuilders` (integer `1..6`, applied as
   `Math.min(globalMax, policyMax)`), `strictPaths` (relative path globs forcing `L3`), and
-  `requireDualAudit` (boolean blocking `--no-audit` in `preflight`). Any unknown key or invalid value
+  `requireDualAudit` (boolean blocking `--no-audit` in `preflight`, including in resumed `--resume`
+  / `--resume <id>` state before swapping saved runs). Any unknown key or invalid value
   is rejected fail-closed by `preflight` and `doctor`.
 - It never executes commands, never modifies allowlists, models, or retired/banned lists, and never
   relaxes user flags (`--fast`, `--no-audit`, `--no-tests`, `allowFastModes`, `allowUsageCredits`).
@@ -162,7 +163,7 @@ A documented guard that fails on a plain, direct form of what it claims to block
 - It runs official provider CLIs, which may use the network, for model probes (`sync-models`,
   `init --probe`, and `check-models` or `preflight` when the cache is stale or with `--refresh`; lock
   rechecks also probe), version checks (`check-models`, `preflight`, `doctor`). Quota reads (`quota check`,
-  `preflight`) run `codex app-server`, `agy -p /usage` and, unless `quota.claudeUsage` is `false`,
+  `preflight`, `status --refresh`) run `codex app-server`, `agy -p /usage` and, unless `quota.claudeUsage` is `false`,
   `claude -p /usage --no-session-persistence --safe-mode`; they run no login status check. Probes spend
   real quota. The installed `$auto-build` skill runs `preflight` before it delegates. Scarce-quota models are probed only with `--probe-scarce`.
 - Those CLIs use their own stored login and inherit your environment. An API key variable may cause
@@ -178,13 +179,14 @@ A documented guard that fails on a plain, direct form of what it claims to block
   These tools can load project configuration, and some formatters load project plugins, so treat an
   untrusted repository accordingly.
 - `preflight` (Step 0, with valid `--flags` and neither `--dry-run` nor `--audit`) appends
-  `/.claude/auto-build-*` to the project's git `info/exclude` when the run files are not ignored, and
+  `/.claude/auto-build-*` and `!/.claude/auto-build-policy.json` to the project's git `info/exclude`
+  when not already present (keeping `.claude/auto-build-policy.json` trackable in git), and
   moves `.claude/auto-build-state.json` and `.claude/auto-build-plan.md` into `.claude/auto-build-saved/`
   and deletes saved runs past the newest 5. It refuses to act when `.claude` or that folder resolves
   outside the project (a committed link), accepts only the timestamp ids it generates, and replaces a
   link at a file it writes instead of writing through it. The plan, lessons and state files are project
   content: `preflight` prints them as data, cleaned of control characters.
-- `finish`, `check-plan`, `audit-report`, `runs`, and `lessons` all verify `.claude` and target files
+- `status`, `policy` (`loadRepoPolicy`), `finish`, `check-plan`, `audit-report`, `runs`, and `lessons` all verify `.claude` and target files
   stay inside `cwd` without traversing symlinks/junctions. `audit-report` locks and atomically rotates
   `.claude/auto-build-audit.next.json` → `.json` / `.prev.json` using SHA-256 fingerprints, and
   `preflight` restricts `--live=<url>` to `http://` and `https://` URLs only.
