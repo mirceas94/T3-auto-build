@@ -34,6 +34,7 @@ export const MODELS = deepFreeze({
   'gpt-6.1-terra': model('codex', 'gpt-terra', '6.1'),
   'gpt-6.1-sol': model('codex', 'gpt-sol', '6.1'),
   'gpt-6.2-sol': model('codex', 'gpt-sol', '6.2'),
+  'gpt-6.3-astra': model('codex', 'gpt-astra', '6.3'),
   'gpt-6-astra': model('codex', 'gpt-astra', '6', 'astra'),
   'gpt-6.2-astra': model('codex', 'gpt-astra', '6.2', 'astra'),
   'gpt-5.6-terra': model('codex', 'gpt-terra', '5.6'),

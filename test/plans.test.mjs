@@ -105,8 +105,14 @@ test('rosters per tier', () => {
   assert.deepEqual(ids('claude', 'ultra'), ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2']);
   assert.deepEqual(ids('claude', 'team-premium'), ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2']);
   for (const id of ['plus', 'pro-100', 'pro-200', 'pro-500', 'business', 'api']) {
-    assert.deepEqual(ids('codex', id), ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6-astra', 'gpt-6.2-astra'], id);
+    assert.deepEqual(ids('codex', id), [
+      'gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-luna', 'gpt-6.2-astra', 'gpt-6-astra',
+    ], id);
   }
+  assert.equal(MODELS['gpt-6.3-astra'].pool, 'standard');
+  assert.equal(MODELS['gpt-6.3-astra'].scarceQuota, false);
+  assert.equal(MODELS['gpt-6.2-astra'].pool, 'astra');
+  assert.equal(MODELS['gpt-6.2-astra'].scarceQuota, true);
   assert.deepEqual(getTier('codex', 'plus').windows.subCaps, { astra: 'weekly' });
   for (const id of ['free', 'go']) assert.deepEqual(ids('codex', id), ['gpt-6-luna'], id);
   for (const id of ['free', 'plus']) assert.deepEqual(ids('antigravity', id), ['gemini-4-hydrogen'], id);
@@ -190,10 +196,12 @@ test('every selection gives all slots, scarce entries last, only allowlisted mod
 
 test('ladders follow capability bands; providers alternate only inside a band', () => {
   const { ladders, maxParallelBuilders } = resolveTiers({ claude: 'ultra', codex: 'pro-200', antigravity: 'pro' });
-  // Shape A leads with Opus, Shape B with the band-3 algorithm models; Fable and Astra are scarce, so last.
-  assert.deepEqual(ladders.builderA.slice(0, 4), ['claude-opus-5-5', 'claude-sonnet-5-5', 'gpt-6.1-sol', 'gemini-4-neon@high']);
-  assert.deepEqual(ladders.builderB.slice(0, 3), ['gpt-6.2-sol', 'gemini-4-neon@high', 'claude-sonnet-5-5']);
+  // Shape A leads with Opus + 6.3 Astra (band 3), Shape B with 6.3 Astra + Neon + Sonnet; Fable and 6.2/6 Astra are scarce, so last.
+  assert.deepEqual(ladders.builderA.slice(0, 5), ['claude-opus-5-5', 'gpt-6.3-astra', 'claude-sonnet-5-5', 'gpt-6.2-sol', 'gemini-4-neon@high']);
+  assert.deepEqual(ladders.builderB.slice(0, 4), ['gpt-6.3-astra', 'gemini-4-neon@high', 'claude-sonnet-5-5', 'gpt-6.2-sol']);
   assert.deepEqual(ladders.auditorA.slice(0, 3), ['gpt-6.1-sol', 'gemini-4-carbon', 'claude-opus-5-5']);
+  assert.ok(ladders.auditorA.includes('gpt-6.3-astra@high'));
+  assert.ok(ladders.architect.slice(0, 3).includes('gpt-6.3-astra@high'));
   assert.deepEqual(ladders.tier1.slice(0, 3), ['claude-haiku-5-5', 'gpt-6-luna', 'gemini-4-hydrogen']);
   assert.deepEqual(ladders.tier1, ladders.commandRunner);
   // Triage-class models trail every capable builder.
@@ -230,6 +238,7 @@ test('supersedes compares numeric versions within a family', () => {
   assert.equal(supersedes('6.0', '6'), false);
   assert.equal(supersedes('6', '6'), false);
   assert.equal(supersedes({ family: 'gpt-sol', version: '6.2' }, MODELS['gpt-6.1-sol']), true);
+  assert.equal(supersedes(MODELS['gpt-6.3-astra'], MODELS['gpt-6.2-astra']), true);
   assert.equal(supersedes({ family: 'gpt-luna', version: '7' }, MODELS['gpt-6.1-sol']), false);
 });
 

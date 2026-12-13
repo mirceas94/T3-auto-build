@@ -42,6 +42,18 @@ test('unmerge removes only unchanged managed settings and keeps unrelated keys',
   assert.equal(result.extra, 7);
 });
 
+test('rerunning mergeSettings without parent preserves existing managed parent settings and uninstall ownership', () => {
+  const first = merge({ theme: 'dark' });
+  assert.equal(first.data.model, 'claude-opus-5-5');
+  const upgraded = mergeSettings(first.data, 'C:/config', 35, first.env, undefined);
+  assert.equal(upgraded.data.model, 'claude-opus-5-5');
+  assert.equal(upgraded.data.effortLevel, 'high');
+  assert.deepEqual(upgraded.env.settings, first.env.settings);
+  const removed = unmergeSettings(upgraded.data, upgraded.env);
+  assert.equal(removed.model, undefined);
+  assert.equal(removed.effortLevel, undefined);
+});
+
 test('PreToolUse hook matcher covers deferred tool_call wrappers as well as delegate_task', () => {
   const pre = HOOKS.find((h) => h.event === 'PreToolUse');
   assert.ok(pre);

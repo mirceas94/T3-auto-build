@@ -15,12 +15,13 @@ const ask = async (target, text, options = {}) => {
   return { answers, shown };
 };
 
-test('init asks one tier per provider, defaulting to none without a binary', async (t) => {
+test('init asks one tier per provider without prompting for parent model, defaulting to none without a binary', async (t) => {
   const box = sandbox(t);
-  // modules, 3 tiers, parent, banned, compaction
-  const { answers } = await ask(box.target, '\n\n\n\nsonnet\n\n\n');
+  // modules, 3 tiers, banned, compaction (no Parent model prompt)
+  const { answers, shown } = await ask(box.target, '\n\n\n\n\n\n');
   assert.deepEqual(answers.subscriptions, { claude: 'pro', codex: 'none', antigravity: 'none' });
-  assert.equal(answers.parent, 'sonnet');
+  assert.equal(answers.parent, undefined);
+  assert.doesNotMatch(shown, /Parent model/i);
   assert.equal(answers.preset, undefined);
   for (const key of ['allowUsageCredits', 'allowFastModes', 'verifiedOrg']) assert.equal(answers[key], undefined);
 });

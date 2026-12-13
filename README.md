@@ -1,6 +1,6 @@
 # T3-auto-build
 
-<p align="center"><img src="https://raw.githubusercontent.com/mirceas94/T3-auto-build/main/assets/banner.svg" alt="T3-auto-build: subscription-aware multi-model routing with safety guards across Codex, Antigravity and Claude" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/mirceas94/T3-auto-build/main/assets/banner.svg" alt="T3-auto-build: subscription-aware multi-model routing with safety guards across Claude, Codex and Antigravity" width="100%"></p>
 
 <p align="center">Cross-platform installer and <code>$auto-build</code> orchestration suite for T3 Code.</p>
 
@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license">
 </p>
 
-Type `$auto-build <task>` in T3 Code to plan, build, test, and review a coding task across the AI subscriptions you already pay for. It splits larger tasks into safe parallel steps. All but tiny changes are reviewed by a different model when one is available; tiny edits are self-checked, and `--no-audit` skips review. Before delegating, it checks temporary pauses after quota limits and remaining quota, so work stays away from models you are out of quota on. Built-in safety hooks also block common destructive commands (such as recursive `rm` on broad paths or `git push --force` / `git reset --hard`) and edits to secret files like `.env` or private keys. Hooks only run on Claude sessions (via `~/.claude/settings.json`) and check only Claude's Bash and file-edit tools: PowerShell commands such as `Remove-Item`, and shell writes to `.env`, are not blocked. They are a safety net against common mistakes, not a security sandbox.
+Type `$auto-build <task>` in T3 Code to plan, build, test, and review a coding task across the AI subscriptions you already pay for. It splits larger tasks into safe parallel steps. All but tiny changes are reviewed by a different model when one is available; tiny edits are self-checked, and `--no-audit` skips review. Before delegating, it checks temporary pauses after quota limits and remaining quota, so work stays away from models you are out of quota on. Built-in safety hooks also block common destructive commands (such as recursive `rm` or PowerShell `Remove-Item -Recurse` on broad paths, and `git push --force` / `git reset --hard`) and edits to secret files like `.env` or private keys. Hooks only run on Claude sessions (via `~/.claude/settings.json`) and check only Claude's Bash and file-edit tools: shell writes to `.env`, `find -delete`, and obfuscated commands are not blocked. They are a safety net against common mistakes, not a security sandbox.
 
 ## Table of Contents
 
@@ -21,7 +21,7 @@ Type `$auto-build <task>` in T3 Code to plan, build, test, and review a coding t
 | **User Guide** | [What you need](#what-you-need) · [Install](#install) · [Your first run](#your-first-run) · [Plan first, then build](#plan-first-then-build) · [Everyday flags](#everyday-flags) · [FAQ & troubleshooting](#faq--troubleshooting) |
 | **Advanced Reference** | [Why & architecture highlights](#advanced-reference) · [Subscription tiers](#subscription-tiers) · [Parent model](#parent-model) · [Cross-hosted overflow](#cross-hosted-overflow) · [Availability checks](#availability-checks) · [Lock rechecks](#lock-rechecks) · [Model drift](#model-drift-safe-by-default) · [Adopting newly released models](#adopting-newly-released-models) · [Catalog overrides](#catalog-overrides) · [Model bans](#model-bans) · [Speed-mode guard](#speed-mode-guard) · [Legacy presets](#legacy-presets) · [Upgrading](#upgrading) · [Migrating from v1](#migrating-from-v1) |
 | **Workflow & CLI** | [auto-build workflow](#auto-build-workflow) · [Whole-project audit (`--audit`)](#whole-project-audit---audit) · [Starting model](#starting-model) · [CLI](#cli) · [Preflight](#preflight) · [Reference text](#reference-text) · [Run ledger](#run-ledger-and-stats) · [doctor --fix](#doctor---fix) · [Modules](#modules) · [sync-models](#sync-models) · [Quota](#quota) · [Quota readers and pace](#quota-readers-and-pace) · [Cooldown file](#cooldown-file) |
-| **Config, Hooks & Ops** | [Configuration](#configuration) · [What `init` touches](#what-init-touches) · [Hooks](#hooks) · [Known limits](#known-limits) · [Security and privacy](#security-and-privacy) · [Troubleshooting & common gotchas](#troubleshooting--common-gotchas) · [Optional tools](#optional-tools) · [Development](#development) · [Project structure](#project-structure) · [Credits](#credits) · [License](#license) |
+| **Config, Hooks & Ops** | [Configuration](#configuration) · [Repository policy](#repository-policy-claudeauto-build-policyjson) · [What `init` touches](#what-init-touches) · [Hooks](#hooks) · [Known limits](#known-limits) · [Security and privacy](#security-and-privacy) · [Troubleshooting & common gotchas](#troubleshooting--common-gotchas) · [Optional tools](#optional-tools) · [Development](#development) · [Project structure](#project-structure) · [Credits](#credits) · [License](#license) |
 
 ## What you need
 
@@ -37,22 +37,22 @@ Type `$auto-build <task>` in T3 Code to plan, build, test, and review a coding t
 1. **Install the CLI and run setup.** Installing globally puts `t3-auto-build` on your `PATH`, which lets the `$auto-build` skill run preflight, quota, and reference commands automatically (without it on `PATH`, the skill falls back to reading cooldown and availability files directly):
 
    ```sh
-   npm install -g t3-auto-build@3.2.1
+   npm install -g t3-auto-build@3.3.0
    t3-auto-build init
    ```
 
    Prefer not to install globally? Run it directly with `npx`:
 
    ```sh
-   npx t3-auto-build@3.2.1 init
+   npx t3-auto-build@3.3.0 init
    ```
 
-   `init` asks which plans you have and sets everything up. To skip the prompts, pass your plan IDs directly (for example: `npx t3-auto-build@3.2.1 init --claude-tier max --codex-tier plus --antigravity-tier pro --yes`).
+   `init` asks which plans you have and sets everything up. To skip the prompts, pass your plan IDs directly (for example: `npx t3-auto-build@3.3.0 init --claude-tier max --codex-tier plus --antigravity-tier pro --yes`).
 
 2. **Check the install:**
 
    ```sh
-   npx t3-auto-build@3.2.1 doctor
+   npx t3-auto-build@3.3.0 doctor
    ```
 
 3. **Restart T3 Code** (and any open Claude Code sessions). Hooks and `settings.json` only load at startup.
@@ -104,10 +104,10 @@ Add any of these right after `$auto-build` (for example, `$auto-build --budget -
 
 ## FAQ & troubleshooting
 
-- **How does it handle quota?** It uses your standard models first and keeps limited premium models only as backup. It pauses a provider or model pool that has 3% or less left, and lifts that pause on the next check if the quota resets early. Add `--budget` to use less quota, or run `npx t3-auto-build@3.2.1 quota status` to see active pauses. When the 12-hour availability cache is stale, `preflight` / `check-models` sends a tiny probe per standard model; if an API key env var (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) is set in your shell, provider CLIs may bill probes to your API account.
+- **How does it handle quota?** It uses your standard models first and keeps limited premium models only as backup. It pauses a provider or model pool that has 3% or less left, and lifts that pause on the next check if the quota resets early. Add `--budget` to use less quota, run `npx t3-auto-build@3.3.0 status` for a full read-only snapshot, or run `npx t3-auto-build@3.3.0 quota status` to see active pauses. When the 12-hour availability cache is stale, `preflight` / `check-models` sends a tiny probe per standard model; if an API key env var (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) is set in your shell, provider CLIs may bill probes to your API account.
 - **What about privacy?** `t3-auto-build` itself has zero dependencies, makes no network requests, and keeps its caches and run ledger on your machine. It does invoke your installed provider CLIs (`claude`, `codex`, `agy`), which send live prompts and usage checks to those providers using your existing logins.
-- **How do I update?** Run `npx t3-auto-build@3.2.1 init --yes` (or, if installed globally, run `npm install -g t3-auto-build@3.2.1`, then `t3-auto-build init --yes`), then restart T3 Code. For `CLAUDE.md`, updates replace only Auto Build's marked section and preserve text around it. Unknown unmarked text is preserved, even with `--force`. Other edited managed files are preserved unless you pass `--force` (which backs them up first); an edited hook file stops `init` until you use `--force`. Coming from 1.x or 2.x? Run `npx t3-auto-build@3.2.1 upgrade` instead (`init --yes` keeps the old config format).
-- **How do I uninstall?** Run `npx t3-auto-build@3.2.1 uninstall`, then restart T3 Code. It removes unchanged installed content and caches while keeping edited files, text outside Auto Build's `CLAUDE.md` section, your cooldown file, and your run ledger. If installed globally, also run `npm uninstall -g t3-auto-build`.
+- **How do I update?** Run `npx t3-auto-build@3.3.0 init --yes` (or, if installed globally, run `npm install -g t3-auto-build@3.3.0`, then `t3-auto-build init --yes`), then restart T3 Code. For `CLAUDE.md`, updates replace only Auto Build's marked section and preserve text around it. Unknown unmarked text is preserved, even with `--force`. Other edited managed files are preserved unless you pass `--force` (which backs them up first); an edited hook file stops `init` until you use `--force`. Coming from 1.x or 2.x? Run `npx t3-auto-build@3.3.0 upgrade` instead (`init --yes` keeps the old config format).
+- **How do I uninstall?** Run `npx t3-auto-build@3.3.0 uninstall`, then restart T3 Code. It removes unchanged installed content and caches while keeping edited files, text outside Auto Build's `CLAUDE.md` section, your cooldown file, and your run ledger. If installed globally, also run `npm uninstall -g t3-auto-build`.
 - **Why did `doctor` warn about a missing CLI?** Warnings about a provider CLI you only use inside T3 Code (or optional tools like `rg` / `sg`) are informational (exit code `0`) and do not stop `$auto-build` from working. If hooks do not seem active, restart T3 Code.
 
 ---
@@ -126,30 +126,30 @@ hooks.
 - **Subscription profiles:** tell `init` your Claude, Codex and Antigravity plans; models, ladders and parallelism follow.
 - **Capability-ranked ladders:** each role tries the strongest model for that kind of work first, across providers; see [Subscription tiers](#subscription-tiers).
 - **Parallel waves:** larger tasks are split into file-disjoint waves with checks between them.
-- **Guardrails:** hooks block secret-file edits, destructive Git/`rm` commands, and disallowed `delegate_task` calls.
+- **Guardrails:** hooks block secret-file edits, destructive Git, `rm`, and PowerShell removal commands, and disallowed `delegate_task` calls.
 - **Quota aware:** cooldown locks and an availability cache keep delegation away from exhausted or restricted models.
 - **Careful installs:** `init` updates only Auto Build's marked `CLAUDE.md` section and preserves surrounding text. Unknown unmarked text is skipped, including with `--force`; other edited managed files are backed up when `--force` replaces them.
-- **One-call preflight:** [`preflight`](#preflight) reports locks, quota-ordered ladders, git baseline and resume state; the skill routes from its ladders.
-- **Smaller context:** the rendered `auto-build` skill stays compact (about 5.9 to 6.8 KiB across presets and tiers, under an 8 KiB cap; the template is ~6.0 KiB), with [reference text](#reference-text) loaded on demand. Compaction notes omit empty lines, and unguarded tools skip the guard checks.
+- **One-call preflight:** [`preflight`](#preflight) reports locks, quota-ordered ladders, repo policy, git baseline and resume state; the skill routes from its ladders.
+- **Smaller context:** the rendered `auto-build` skill stays compact (under an 8 KiB cap across presets and tiers; the template is ~6.2 KiB), with [reference text](#reference-text) loaded on demand. Compaction notes omit empty lines, and unguarded tools skip the guard checks.
 - **Read-only project audit (`--audit`):** project-aware 12-lens audit across parallel provider-diverse auditors, verified findings, and `.claude/auto-build-audit.md` `New`/`Open`/`Fixed` delta reports; see [Whole-project audit (`--audit`)](#whole-project-audit---audit).
-- **Deterministic lifecycle & repair:** `check-plan`, `check-diff`, `finish`, `runs`, `lessons`, a local [run ledger](#run-ledger-and-stats), and [`doctor --fix`](#doctor---fix).
+- **Deterministic lifecycle & ops:** `status`, per-repo tightening-only [policy](#repository-policy-claudeauto-build-policyjson), `check-plan`, `check-diff`, `finish`, `runs`, `lessons`, a local [run ledger](#run-ledger-and-stats), and [`doctor --fix`](#doctor---fix).
 - **Zero dependencies:** plain Node, 22 or newer.
 
 ### Read-only inspection & non-interactive examples
 
-Non-interactive fresh install with explicit tiers (from a clone, use `node bin/cli.mjs` in place of `npx t3-auto-build@3.2.1`):
+Non-interactive fresh install with explicit tiers (from a clone, use `node bin/cli.mjs` in place of `npx t3-auto-build@3.3.0`):
 
 ```sh
-npx t3-auto-build@3.2.1 init --claude-tier max --codex-tier plus --antigravity-tier pro --yes
+npx t3-auto-build@3.3.0 init --claude-tier max --codex-tier plus --antigravity-tier pro --yes
 ```
 
 `init` prints what it resolved:
 
 ```text
-provider    | tier | CLI | models (standard)                                    | scarce overflow                    | max parallel
-claude      | max  | yes | claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5 | claude-fable-5-2                   | 2
-codex       | plus | yes | gpt-6-luna, gpt-6.1-terra, gpt-6.1-sol, gpt-6.2-sol  | gpt-6-astra, gpt-6.2-astra         | 1
-antigravity | pro  | yes | gemini-4-hydrogen, gemini-4-neon, gemini-4-carbon    | claude-sonnet-5-5, claude-opus-5-5 | 2
+provider    | tier | CLI | models (standard)                                                   | scarce overflow                    | max parallel
+claude      | max  | yes | claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5                | claude-fable-5-2                   | 2
+codex       | plus | yes | gpt-6.3-astra, gpt-6.2-sol, gpt-6.1-sol, gpt-6.1-terra, gpt-6-luna  | gpt-6.2-astra, gpt-6-astra         | 1
+antigravity | pro  | yes | gemini-4-hydrogen, gemini-4-neon, gemini-4-carbon                   | claude-sonnet-5-5, claude-opus-5-5 | 2
 parent: opus (medium)
 max parallel builders: 5
 ```
@@ -161,16 +161,17 @@ Fill the `12h` availability cache (probes run only when the cache is stale; see
 [Availability checks](#availability-checks)):
 
 ```sh
-npx t3-auto-build@3.2.1 check-models
+npx t3-auto-build@3.3.0 check-models
 ```
 
 Read-only inspection commands (no config writes, no live probes):
 
-- Active quota cooldown locks: `npx t3-auto-build@3.2.1 quota status`
-- Availability cache age, model status, and drift counts: `npx t3-auto-build@3.2.1 availability status`
-- Preview model drift promotions without probing or writing: `npx t3-auto-build@3.2.1 sync-models --apply --dry-run`
-- Preview project audit lenses, groups, and coverage: `npx t3-auto-build@3.2.1 audit-scope`
-- Saved runs and lessons: `npx t3-auto-build@3.2.1 runs` and `npx t3-auto-build@3.2.1 lessons`
+- Unified operational summary (versions, tiers, cached quota, locks, drift, runs, lessons, 30d stats + advisory health warnings): `npx t3-auto-build@3.3.0 status`
+- Active quota cooldown locks: `npx t3-auto-build@3.3.0 quota status`
+- Availability cache age, model status, and drift counts: `npx t3-auto-build@3.3.0 availability status`
+- Preview model drift promotions without probing or writing: `npx t3-auto-build@3.3.0 sync-models --apply --dry-run`
+- Preview project audit lenses, groups, and coverage: `npx t3-auto-build@3.3.0 audit-scope`
+- Saved runs and lessons: `npx t3-auto-build@3.3.0 runs` and `npx t3-auto-build@3.3.0 lessons`
 
 The skill calls `t3-auto-build ...`. From a clone, `npm link` puts that command on `PATH`.
 Without it the skill reads the cooldown and availability files directly.
@@ -195,12 +196,12 @@ tier.
 | codex | `none` | no | – | – | 0 | no Codex subscription selected |
 | codex | `free` | yes | `gpt-6-luna` | – | 1 | – |
 | codex | `go` | yes | `gpt-6-luna` | – | 1 | – |
-| codex | `plus` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6.2-sol` | `gpt-6-astra`, `gpt-6.2-astra` | 1 | – |
-| codex | `pro-100` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6.2-sol` | `gpt-6-astra`, `gpt-6.2-astra` | 2 | – |
-| codex | `pro-200` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6.2-sol` | `gpt-6-astra`, `gpt-6.2-astra` | 2 | – |
-| codex | `pro-500` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6.2-sol` | `gpt-6-astra`, `gpt-6.2-astra` | 3 | – |
-| codex | `business` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6.2-sol` | `gpt-6-astra`, `gpt-6.2-astra` | 2 | – |
-| codex | `api` | yes | `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6.2-sol` | `gpt-6-astra`, `gpt-6.2-astra` | 3 | API usage is billed per token |
+| codex | `plus` | yes | `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-luna` | `gpt-6.2-astra`, `gpt-6-astra` | 1 | – |
+| codex | `pro-100` | yes | `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-luna` | `gpt-6.2-astra`, `gpt-6-astra` | 2 | – |
+| codex | `pro-200` | yes | `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-luna` | `gpt-6.2-astra`, `gpt-6-astra` | 2 | – |
+| codex | `pro-500` | yes | `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-luna` | `gpt-6.2-astra`, `gpt-6-astra` | 3 | – |
+| codex | `business` | yes | `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-luna` | `gpt-6.2-astra`, `gpt-6-astra` | 2 | – |
+| codex | `api` | yes | `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-luna` | `gpt-6.2-astra`, `gpt-6-astra` | 3 | API usage is billed per token |
 | antigravity | `none` | no | – | – | 0 | no Antigravity subscription selected |
 | antigravity | `free` | yes | `gemini-4-hydrogen` | – | 1 | – |
 | antigravity | `plus` | yes | `gemini-4-hydrogen` | – | 1 | – |
@@ -215,12 +216,15 @@ tier.
   unless you pass `--allow-usage-credits`.
 - Ladders are ordered by capability for each slot. Every model has a band per slot in `lib/plans.mjs`
   (3 frontier, 2 strong, 1 fallback, 0 last resort). Providers take turns only inside a band, so
-  Builder A (UI, multi-file) starts with Claude Opus 5.5 and Builder B (algorithms, debugging) with
-  the band-3 algorithm models. Triage models (Haiku, Luna) trail every capable builder. Gemini 4
-  Carbon plans and audits only; it never builds or tests.
-- Scarce models come last, as overflow or escalation. On Codex `plus`, `gpt-6-astra` and
-  `gpt-6.2-astra` are in the scarce `astra` overflow pool due to tight rolling limits
-  (~5–45 local tasks per 5-hour window plus weekly cap).
+  Builder A (UI, multi-file) starts with Claude Opus 5.5 and GPT-6.3 Astra, and Builder B
+  (algorithms, debugging) starts with the band-3 algorithm models (`gpt-6.3-astra`, Gemini 4 Neon,
+  Claude Sonnet 5.5, `gpt-6.2-sol`, Claude Opus 5.5). Triage models (Haiku, Luna) trail every
+  capable builder. Gemini 4 Carbon plans and audits only; it never builds or tests.
+- Scarce models come last, as overflow or escalation. On Codex `plus`, `gpt-6.3-astra` sits in the
+  `standard` pool (OpenAI tripled its included allowance to ~18–150 local messages per 5-hour window;
+  it runs audits at `high` effort and avoids Persistent mode in subagent waves), while `gpt-6.2-astra`
+  and `gpt-6-astra` stay in the scarce `astra` overflow pool due to tight rolling limits (~5–50 local
+  tasks per 5-hour window).
 - An existing config keeps its ladders and models after a package update. `init --reset-ladders`
   rebuilds them from the current catalog for your saved tiers, after a backup.
 
@@ -235,11 +239,12 @@ The parent is the model of the orchestrating Claude session. It needs an eligibl
 
 An `api` tier counts only with `--allow-usage-credits`.
 
-`--parent fable` selects `claude-fable-5-2`, from the scarce `fable` pool. `init` writes `model` and
-`effortLevel` to `settings.json` only when the key is absent or still holds the value it wrote
-before. Without an eligible Claude tier, no parent is set. This sets Claude Code's default session
-model; in T3 Code you can still start a `$auto-build` thread on any allowlisted model (see
-[Starting model](#starting-model)).
+`--parent <sonnet|opus|fable>` is opt-in: `init` no longer prompts for a parent model and writes
+`model` and `effortLevel` to `settings.json` only when `--parent` is passed (and only when the key
+is absent or still holds the value it wrote before). Existing users' `settings.json` values are
+preserved when re-running `init` or `upgrade` without `--parent`. `--parent fable` selects
+`claude-fable-5-2`, from the scarce `fable` pool. In T3 Code you can still start a `$auto-build`
+thread on any allowlisted model (see [Starting model](#starting-model)).
 
 ### Cross-hosted overflow
 
@@ -447,21 +452,62 @@ Triage sizes the task, `L2`/`L3` plan and build in waves (foundations, core, tes
 
 ```mermaid
 flowchart TD
-  A["You run $auto-build<br/>with a task or flag"] --> B["Step 0: preflight<br/>flags, quotas, locks, baseline"]
-  B -->|"--audit<br/>(report-only)"| AU["audit-scope + checks<br/>parallel auditors + verify<br/>audit-report + check-diff"]
-  B -->|"build / --review"| C["Triage delegate: size the job<br/>L0 tiny … L3 risky, shape A or B"]
-  C -->|"L0 / L1<br/>small"| D["One builder delegate<br/>+ check-diff guard"]
-  C -->|"L2 / L3<br/>bigger"| E["Architect plans (.md)<br/>check-plan (L3: 2nd provider)"]
-  E --> F["Builders work in waves<br/>1 foundations, 2 core, 3 tests<br/>+ check-diff per wave"]
-  F --> G["Blind tester<br/>adds edge-case tests"]
-  D --> H{"Tests + audit<br/>(another provider;<br/>L0: self-check)"}
-  G --> H
-  C -->|"--review<br/>(uncommitted diff)"| H
-  H -->|"problems"| I["Fix round<br/>(max 2)"]
-  I --> H
-  I -.->|"still failing"| X["Stop and save state<br/>(resume later)"]
-  H -->|"all good"| J["finish + Report + Model Trace<br/>(commit with --commit)"]
-  AU --> J
+  A(["$auto-build task or flags"]) --> B["Step 0 · preflight<br/>flags · repo policy · quotas · locks · baseline"]
+
+  subgraph AUDIT ["Report-Only Audit (--audit)"]
+    direction TB
+    AU1["audit-scope + quiet checks<br/>up to 12 project lenses"] --> AU2["Parallel Auditors + 2nd-Model Verify<br/>Bug/Risk claims independently checked"]
+    AU2 --> AU3["audit-report + check-diff<br/>New/Open/Fixed delta · read-only gate"]
+  end
+
+  subgraph BUILD ["Build & Review Pipeline"]
+    direction TB
+    C["Step 1 · Triage delegate<br/>level L0–L3 · shape A or B"]
+
+    C -->|"L0 / L1"| D["Single Builder<br/>+ check-diff guard"]
+
+    subgraph WAVES ["L2 / L3 Multi-Wave Plan & Build"]
+      direction TB
+      E["Step 2 · Architect<br/>.claude/auto-build-plan.md<br/>check-plan (L3: 2nd provider)"]
+      E --> F["Step 3 · Parallel Waves<br/>foundations → core → tests<br/>check-diff per wave"]
+      F --> G["Step 4 · Blind Tester<br/>edge-case tests only"]
+    end
+
+    C -->|"L2 / L3"| E
+    D --> H{{"Step 5 · Verify & Audit<br/>tests + lint + other-provider audit<br/>(L0: self-check · L3: Dual Audit)"}}
+    G --> H
+    C -->|"--review<br/>(uncommitted diff)"| H
+
+    H -->|"failures / BLOCKERs"| I["Step 6 · Fix Round<br/>max 2 rounds · scoped re-audit"]
+    I --> H
+  end
+
+  B -->|"--audit"| AU1
+  B -->|"build / --review"| C
+
+  C -.->|"--dry-run"| J
+  E -.->|"--plan-only"| X["Save State & Stop<br/>resume with --resume"]
+  I -.->|"still failing"| X
+  H -->|"approved"| J(["Step 7 · finish + Report + Model Trace<br/>lessons · ledger · optional --commit"])
+  AU3 --> J
+
+  classDef entry fill:#0c2438,stroke:#38bdf8,stroke-width:2px,color:#e0f2fe
+  classDef step fill:#16223a,stroke:#64748b,stroke-width:1.5px,color:#e2e8f0
+  classDef auditNode fill:#1e1636,stroke:#a78bfa,stroke-width:1.5px,color:#ede9fe
+  classDef gate fill:#2b210e,stroke:#fbbf24,stroke-width:2px,color:#fef3c7
+  classDef finish fill:#0d2c24,stroke:#34d399,stroke-width:2px,color:#d1fae5
+  classDef pause fill:#2a1420,stroke:#f472b6,stroke-width:1.5px,color:#fce7f3,stroke-dasharray: 5 3
+
+  style AUDIT fill:transparent,stroke:#a78bfa,stroke-width:1.5px,stroke-dasharray:4 3
+  style BUILD fill:transparent,stroke:#38bdf8,stroke-width:1.5px,stroke-dasharray:4 3
+  style WAVES fill:transparent,stroke:#64748b,stroke-width:1px,stroke-dasharray:3 3
+
+  class A,B entry
+  class C,D,E,F,G step
+  class AU1,AU2,AU3 auditNode
+  class H,I gate
+  class J finish
+  class X pause
 ```
 
 1. **Step 0:** one [`preflight`](#preflight) call (the short text output, read in full) validates flags (exiting `2` on conflicts like `--audit --commit` or invalid `--live` URLs without moving saved runs), checks availability (`12h`-cached) and lock
@@ -569,7 +615,7 @@ restrictions):
 |---|---|
 | Saving primary quota, lightweight triage, or small tasks | `gemini-4-neon`, `gemini-4-hydrogen` |
 | General multi-file or UI orchestration | `claude-sonnet-5-5`, `gemini-4-neon` |
-| Deeper debugging, architecture, or high-risk `L2`/`L3` coordination | `claude-opus-5-5`, `gemini-4-carbon`, `gpt-6.2-sol`, `gpt-6.1-sol` |
+| Deeper debugging, architecture, or high-risk `L2`/`L3` coordination | `claude-opus-5-5`, `gemini-4-carbon`, `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol` |
 
 Three practical nuances to keep in mind:
 
@@ -616,6 +662,7 @@ t3-auto-build quota clear <subject> [--keep-pools] | --all
 t3-auto-build quota check [subject] [--refresh] [--on-error] [--claude-usage] [--json]
 t3-auto-build trace record <json> | --step <name> [field flags]
 t3-auto-build stats [--days <n>] [--json]
+t3-auto-build status [--cwd <dir>] [--refresh] [--json]
 t3-auto-build doctor [--fix [--yes]] [--cwd <dir>]
 t3-auto-build uninstall
 t3-auto-build --version | --help
@@ -632,6 +679,7 @@ t3-auto-build --version | --help
 | `runs`, `lessons` | Inspect or clean `.claude/auto-build-saved/` runs and `.claude/auto-build-lessons.md` (omitted subcommand defaults to `list`). |
 | `ref` | Prints [reference text](#reference-text) for this installation. |
 | `trace record`, `stats` | Writes and summarizes the [run ledger](#run-ledger-and-stats). |
+| `status` | Unified read-only summary combining installed vs CLI version, tiers, cached quota windows (live with `--refresh`), active cooldown locks, availability/drift counts, project active/saved runs, lessons, repo policy, and 30-day stats + advisory health warnings. |
 | `check-models` | Prunes expired state, runs discovery, probes if the cache is stale. |
 | `sync-models` | Probes models and updates the allowlist, or applies drift with `--apply`. |
 | `availability mark\|status` | Sets or shows model availability. |
@@ -660,12 +708,12 @@ t3-auto-build --version | --help
 | `--skill-targets <mode\|list>` | init | `auto` (default: mirror `SKILL.md` to existing Codex, `.agents`, and T3 Antigravity skill roots), `none`, or comma-separated skill root directories. |
 | `--probe` | init | Run `sync-models` after installing. Spends real quota. Ignored for `core`. |
 | `--force` | init, sync-models | Back up changed managed files to `<file>.bak`, then overwrite them. For `CLAUDE.md`, only the marked Auto Build section is replaced; unrecognized unmarked text is preserved. For `sync-models`, this covers a hand-edited `SKILL.md`. |
-| `--refresh` | check-models, preflight, sync-models, quota check | Ignore the probe cache TTL (`quota check`: the quota cache). `sync-models` without `--apply` always probes. |
+| `--refresh` | check-models, preflight, sync-models, quota check, status | Ignore the probe cache TTL (`quota check` and `status`: run live quota readers instead of using cached quota). `sync-models` without `--apply` always probes. |
 | `--probe-scarce` | check-models, sync-models | Also probe scarce-pool models. |
 | `--recheck-locks` | check-models | Recheck every active provider lock now. |
-| `--json` | check-models, preflight, check-plan, check-diff, audit-scope, audit-report, finish, runs, lessons, stats, quota check | Machine-readable result. |
+| `--json` | check-models, preflight, check-plan, check-diff, audit-scope, audit-report, finish, runs, lessons, stats, status, quota check | Machine-readable result. |
 | `--flags <text>` | preflight | Inline run flags, such as `"--codex-only --dry-run"`. |
-| `--cwd <dir>` | preflight, check-plan, check-diff, audit-scope, audit-report, finish, runs, lessons, doctor | Project directory. Default: the current one. |
+| `--cwd <dir>` | preflight, check-plan, check-diff, audit-scope, audit-report, finish, runs, lessons, status, doctor | Project directory. Default: the current one. |
 | `--step`, `--model`, `--provider`, `--outcome`, `--effort`, `--duration` | trace record | Ledger fields, instead of a JSON argument. |
 | `--level <L0..L3>` | trace record, check-plan, finish | Complexity level (`check-plan` accepts `L2` or `L3`, default `L2`). |
 | `--shape <A\|B>` | trace record, finish | Work shape (`A` or `B`). |
@@ -712,7 +760,7 @@ due locks, writes the availability cache and probes when that cache is stale or 
 spend quota (see the [API billing warning](#availability-checks)). It also runs the
 [quota readers](#quota-readers-and-pace) and writes or lifts threshold locks. With `--flags` (the
 skill's Step 0) and without `--dry-run`, `--audit`, or flag errors, it also moves the previous run's state and plan files into
-`.claude/auto-build-saved/` (or back, for `--resume <id>`), prunes that folder to the newest 5 and adds one `/.claude/auto-build-*` line to the project's git `info/exclude` if the run files are not ignored yet. It
+`.claude/auto-build-saved/` (or back, for `--resume <id>`), prunes that folder to the newest 5 and adds `/.claude/auto-build-*` (plus `!/.claude/auto-build-policy.json` so repo policies stay trackable in Git) to the project's git `info/exclude` if not already present. It
 stops on an invalid config file or an unreadable cooldown file.
 
 | JSON field | Content |
@@ -726,6 +774,7 @@ stops on an invalid config file or an unreadable cooldown file.
 | `quota` | `checkedAt`, `stale`, quota `windows` and pace `scores`. See [Quota](#quota). |
 | `canaries` | Locks to recheck through T3 (none with `--dry-run` in `--flags`). |
 | `warnings` | Advisory text. The [parent model](#parent-model) has a known weekly quota reading under 20%: it suggests `--budget` and never changes the parent. Empty when unknown or no parent is configured. `quota.claudeUsage: false` turns Claude quota off. |
+| `policy` | `null` without `.claude/auto-build-policy.json`; else the validated tightening-only repo policy (`minLevel`, `effectiveMinLevel`, `maxParallelBuilders`, `effectiveMaxParallelBuilders`, `strictPaths`, `matchedStrictPaths`, `requireDualAudit`). Unknown keys or `--no-audit` under `requireDualAudit: true` fail preflight with exit `2`. |
 | `baseline` | `git -c core.quotepath=false -c core.fsmonitor=false status --porcelain -uall` lines. |
 | `resume` | `null` without `.claude/auto-build-state.json`; else `valid`, `file` and `state` or `error`. The text output adds `resume: routing changed` when a saved `models` entry is not in the live ladders. |
 | `lessons` | The last 20 `- ` lines of `.claude/auto-build-lessons.md`, cleaned; `[]` without the file. |
@@ -828,7 +877,7 @@ v1 and v2 configs keep loading, with the retired list enforced. One command conv
 `schemaVersion: 3`:
 
 ```sh
-npx t3-auto-build@3.2.1 upgrade
+npx t3-auto-build@3.3.0 upgrade
 ```
 
 What `upgrade` does for both:
@@ -840,7 +889,7 @@ What `upgrade` does for both:
 - Re-renders the managed files you have not edited and updates `settings.json`.
 - Does nothing on a config that is already schema 3.
 
-Already on 3.x? Re-run `init` (for example `npx t3-auto-build@3.2.1 init --yes`). It keeps your plans and
+Already on 3.x? Re-run `init` (for example `npx t3-auto-build@3.3.0 init --yes`). It keeps your plans and
 settings and refreshes the skill, rules file, hooks and core files you have not edited. `doctor` warns
 when the installed files are older than the CLI.
 
@@ -861,7 +910,7 @@ added to `retiredModels`. The new [config keys](#configuration) use their defaul
 3. Set your real tiers:
 
    ```sh
-   npx t3-auto-build@3.2.1 init --claude-tier max --codex-tier pro-200 --antigravity-tier pro
+   npx t3-auto-build@3.3.0 init --claude-tier max --codex-tier pro-200 --antigravity-tier pro
    ```
 
    Until then no cross-hosted model or Claude scarce model is configured (Codex `plus` includes scarce `astra` overflow).
@@ -875,7 +924,7 @@ What the v1 conversion changes:
   the new roster stay in place; others are replaced.
 - Rebuilds the rest from the tiers. Custom allowlist entries, `defaultModel`, `planRestricted` and
   `tiers` are not carried over.
-- Sets `model` and `effortLevel` in `settings.json` when absent.
+- Preserves your existing `settings.json` `model` and `effortLevel` without modifying them unasked.
 
 Existing `tier:<provider>:heavy` cooldown keys are still read.
 
@@ -1047,6 +1096,29 @@ A v1 config has no `schemaVersion` and may also use `tiers` and `planRestricted`
   and writes nothing.
 - The skill gets one `--<provider>-only` flag per allowlisted provider.
 
+### Repository policy (`.claude/auto-build-policy.json`)
+
+You can commit an optional `.claude/auto-build-policy.json` inside a repository to enforce stricter per-repo guardrails for every `$auto-build` run. It is strictly declarative and **tightening-only**: it can raise rigor or lower builder parallelism, but can never weaken user flags, allowlists, bans, or hooks.
+
+```json
+{
+  "minLevel": "L2",
+  "maxParallelBuilders": 2,
+  "strictPaths": ["hooks/**", "src/auth/**"],
+  "requireDualAudit": true
+}
+```
+
+| Key | Allowed values | Effect |
+|---|---|---|
+| `minLevel` | `"L1"`, `"L2"`, `"L3"` | Floors task complexity to at least this level (even when `--fast` is passed). |
+| `maxParallelBuilders` | integer `1..6` | Clamps parallel builders via `Math.min(globalMax, policyMax)` (never raises your global cap). |
+| `strictPaths` | array of relative path globs | Forces `L3` whenever any modified or untracked file in the repo matches a glob. |
+| `requireDualAudit` | `true` / `false` | When `true`, blocks `--no-audit` in `preflight` (including in resumed `--resume` / `--resume <id>` state). |
+
+- Unknown keys, invalid types, symlinked `.claude` / policy files, and files over 64 KiB fail closed in `preflight` (exit `2`) and `doctor` (exit `1`).
+- Unlike runtime run files (`.claude/auto-build-state.json`, plans, lessons), `.claude/auto-build-policy.json` is safe to commit—`preflight` adds `!/.claude/auto-build-policy.json` to `.git/info/exclude` so Git keeps tracking it.
+
 ## What `init` touches
 
 - **Managed files** (in `<config dir>`):
@@ -1064,8 +1136,8 @@ A v1 config has no `schemaVersion` and may also use `tiers` and `planRestricted`
   changed files up first (`.bak`, then `.bak.1`, so an earlier backup is never overwritten). An identical
   file that is not in the manifest is never claimed by a plain `init`, `sync-models` or `doctor --fix`;
   `init --force` takes ownership of it, so `uninstall` removes it.
-- `settings.json`: only the four tagged hook entries, `env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` and, with
-  a parent model, `model` and `effortLevel`. Other keys and hooks are preserved. A backup
+- `settings.json`: only the four tagged hook entries, `env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` and,
+  when `--parent` is passed, `model` and `effortLevel`. Other keys and hooks are preserved. A backup
   (`settings.json.bak`, then `.bak.1`) is written only when the content changes; an identical existing
   backup is reused. Invalid JSON stops the run before any write.
 - Paths that go through a symlink or junction inside the config directory are not written or
@@ -1095,11 +1167,13 @@ PreToolUse guards:
   `.pfx`, and paths containing `id_rsa` or `id_ed25519`.
 - **Git** (`Bash`): `git push --force`/`-f`/`--mirror`, a `+ref` refspec push, and `git reset --hard`,
   including after git global options such as `-C` or `-c`.
-- **Recursive `rm`** (`Bash`; `-r`, `-rf`, `-fr`, `-r -f`, `--recursive`; `-f` not required): blocked
-  when a target starts with `/`, `\`, `~`, a drive path such as `C:/`, `$HOME` or `%USERPROFILE%`;
-  contains a command substitution or a brace list such as `{a,b}`; is a bare variable, the current
-  directory or `*`; has a `..` or `.git` segment; or is a dot-file glob such as `.*`. A command too
-  costly to scan is also blocked.
+- **Recursive deletion** (`Bash`): POSIX recursive `rm` (`-r`, `-rf`, `-fr`, `-r -f`, `--recursive`)
+  and PowerShell recursive removal (`Remove-Item`, `ri`, `rd`, `rmdir`, `del`, `erase` with `-Recurse`
+  / `-r`; `-f`/`-Force` not required): blocked when a target starts with `/`, `\`, `~`, a drive path
+  such as `C:/` or `C:\`, `$HOME`, `$env:USERPROFILE`, or `%USERPROFILE%`; contains a command
+  substitution or a brace list such as `{a,b}`; is a bare variable, the current directory (`.`), or
+  `*`; has a `..` or `.git` segment; or is a dot-file glob such as `.*`. A command too costly to scan
+  is also blocked.
 - **Delegate calls** (`delegate_task`, deferred `tool_call` wrappers targeting `delegate_task`, and
   `acp-mcp-call` / `T3_ACP_MCP_CALL` `Bash` calls), in order: [speed mode](#speed-mode-guard), provider/model
   conflict, retired, user-banned, plan-restricted, availability, per-provider allowlist (a trailing
@@ -1115,9 +1189,7 @@ destructive-command guards need no config.
   sandbox. Deferred `tool_call` wrappers and `Bash` ACP fallback calls (`acp-mcp-call`,
   `T3_ACP_MCP_CALL`) are inspected only when targeting `delegate_task` (or nested `tool_call`); ACP
   `Bash` calls require a literal JSON object payload without `$` substitution.
-- The `rm` guard matches text. Obfuscated `rm`, PowerShell removal commands such as `Remove-Item`, and
-  `find -delete` are **not** caught. Other variables are not expanded. Harmless text can match:
-  `echo rm -rf .` is blocked. A very long command with many `rm` calls is blocked unchecked; split it up.
+- The recursive deletion guard matches text for POSIX `rm` and PowerShell `Remove-Item`/`ri`/`rd`/`rmdir`/`del`/`erase` with `-Recurse`/`-r`. Obfuscated commands, `find -delete`, `xargs`, and `cmd.exe` `/s` switches are **not** caught. Other variables are not expanded. Harmless text can match: `echo rm -rf .` is blocked. A very long command with many removal calls is blocked unchecked; split it up.
 - Force flags after `git push` (`-f`, `--force…`) and `+ref` refspecs are blocked, including
   `--force-with-lease`. A branch name such as `bug-fix` is not.
 - The delegate guard reads `model` and the provider fields (`provider`, `providerInstanceId`,
@@ -1135,7 +1207,7 @@ destructive-command guards need no config.
   [run ledger](#run-ledger-and-stats) is a local file that is never sent anywhere.
 - It does run provider CLIs, which may use the network: `check-models`, `preflight`, `sync-models` and
   `init --probe` send live prompts, `check-models` and `preflight` also run their `--version` and your `discovery`
-  commands. `quota check` and `preflight` run the
+  commands. `quota check`, `preflight`, and `status --refresh` run the
   [quota readers](#quota-readers-and-pace) (`codex app-server`, `agy -p /usage` and, unless you turn it
   off, `claude -p /usage`). The quota cache keeps no account ids or emails.
 - `discovery` commands run with your permissions. Add only commands you trust.
@@ -1174,7 +1246,8 @@ see [CONTRIBUTING.md](https://github.com/mirceas94/T3-auto-build/blob/main/CONTR
   `.claude/auto-build-saved/` ignores itself) and local cache/lock/backup files
   (`auto-build-cooldowns.json`, `auto-build-availability.json`, `auto-build-quota.json`, `auto-build-ledger.jsonl`, `*.bak`) are machine-local runtime
   artifacts. Keep them in `.gitignore` so personal cooldowns, availability caches, and in-progress
-  wave state are never committed.
+  wave state are never committed. (`.claude/auto-build-policy.json` is the one intentional exception
+  that can be committed to share tightening-only repo rules with teammates.)
 
 ## Optional tools
 
@@ -1223,9 +1296,9 @@ Remove-Item -Recurse -Force $tmp
 | `lib/quota.mjs`, `lib/quota/usage.mjs` | Quota CLI (`set`, `status`, `clear`, `check`), pace scoring and provider usage readers. |
 | `lib/install/` | `plan.mjs` (validate, plan), `write.mjs` (install, uninstall), `upgrade.mjs` (staged upgrade). `lib/install.mjs` re-exports. |
 | `lib/discover/` | `sources.mjs` (adapters, id parsing), `merge.mjs` (checks, drift), `cache.mjs` (availability file). `lib/discover.mjs` re-exports. |
-| `lib/preflight.mjs`, `lib/check-run.mjs`, `lib/finish.mjs`, `lib/runs.mjs`, `lib/ref.mjs`, `lib/telemetry.mjs` | `preflight`, `check-plan`, `check-diff`, `finish`, `runs`, `lessons`, `ref`, `trace record` and `stats`. |
+| `lib/preflight.mjs`, `lib/policy.mjs`, `lib/status.mjs`, `lib/check-run.mjs`, `lib/finish.mjs`, `lib/runs.mjs`, `lib/ref.mjs`, `lib/telemetry.mjs` | `preflight`, per-repo policy, unified `status`, `check-plan`, `check-diff`, `finish`, `runs`, `lessons`, `ref`, `trace record` and `stats`. |
 | `lib/audit-scope.mjs`, `lib/audit-report.mjs` | Whole-project `--audit` lens detection, auditor groups, coverage partitions and atomic delta report rendering. |
-| `lib/doctor.mjs`, `lib/mirrors.mjs`, `lib/probe.mjs`, `lib/settings.mjs`, `lib/manifest.mjs`, `lib/detect.mjs`, `lib/paths.mjs`, `lib/prompt.mjs` | Diagnostics/repair, skill mirroring, model probing, `settings.json` merging, manifest, provider detection, path safety and prompts. |
+| `lib/doctor.mjs`, `lib/mirrors.mjs`, `lib/probe.mjs`, `lib/settings.mjs`, `lib/manifest.mjs`, `lib/managed-claude.mjs`, `lib/gitexclude.mjs`, `lib/detect.mjs`, `lib/paths.mjs`, `lib/prompt.mjs` | Diagnostics/repair, skill mirroring, model probing, `settings.json` merging, manifest, managed `CLAUDE.md` sections, git exclude, provider detection, path safety and prompts. |
 | `core/`, `skills/`, `presets/` | Installed instructions, skill template and legacy presets. |
 
 ## Credits

@@ -66,6 +66,102 @@ test('destructive rm -rf targets are blocked while ordinary local cleanup is all
   }
 });
 
+test('PowerShell recursive deletion guards match POSIX rm -rf parity while allowing safe local cleanup', (t) => {
+  const box = sandbox(t);
+  assert.equal(box.cli('init', '--yes').status, 0);
+  const blocked = [
+    'Remove-Item -Recurse -Force .',
+    'Remove-Item -Recurse ..',
+    'Remove-Item -r ~',
+    'Remove-Item -Rec -Force $HOME',
+    'Remove-Item -Recurse $HOME\\Documents',
+    'Remove-Item -Recurse $env:USERPROFILE',
+    'Remove-Item -Recurse ${env:USERPROFILE}\\Desktop',
+    'Remove-Item -Recurse %USERPROFILE%',
+    'Remove-Item -Recurse .git',
+    'Remove-Item -Recurse .\\.git',
+    'Remove-Item -Recurse *',
+    'Remove-Item -Recurse C:\\',
+    'Remove-Item -Recurse -Path C:\\Windows\\Temp',
+    'Remove-Item -Recurse -LiteralPath:..',
+    'Remove-Item -Recurse -Path:"C:\\"',
+    'Remove-Item -Recurse build, .',
+    "Remove-Item -Recurse @('dist', '~')",
+    'Microsoft.PowerShell.Management\\Remove-Item -Recurse -Force .',
+    'ri -r -fo .',
+    'rd -Recurse ..',
+    'rmdir -r .git',
+    'del -Recurse *',
+    'erase -Recurse C:\\',
+    'Remove-Item -Recurse:$true ~',
+    'pwsh -Command "Remove-Item -Recurse -Force ."',
+    'Remove-Item `\n  -Recurse `\n  .',
+    '(Remove-Item . -Recurse)',
+    '(Remove-Item C:\\ -Recurse)',
+    '$(Remove-Item ~ -r)',
+    'if ($true) { Remove-Item -Recurse .}',
+    '& { Remove-Item -Recurse ..}',
+    'try { Remove-Item -Recurse .git} catch {}',
+    'Remove-Item <# comment #> -Recurse .',
+    'Remove-Item -Recurse C:.',
+    'Remove-Item -Recurse C:..',
+    'Remove-Item -Recurse C:*',
+    'Remove-Item -Recurse C:.git',
+    'Remove-Item -Recurse (Get-Location)',
+    'Remove-Item -Recurse (pwd)',
+    'Remove-Item -Recurse (Get-Location).Path',
+    'Remove-Item -Recurse (pwd).Path',
+    'Remove-Item -Recurse -Path:(Get-Location)',
+    'Remove-Item -Recurse -Path:(Get-Location).Path',
+    'Remove-Item (((pwd))) -Recurse',
+    'Remove-Item -Recurse @(pwd)',
+    'Remove-Item -Recurse @(Get-Location)',
+    "Remove-Item -Recurse @('dist', pwd)",
+    "Remove-Item -Recurse @('dist'; pwd)",
+    "Remove-Item -Recurse @('dist', (pwd))",
+    'Write-Host "<#"; Remove-Item -Recurse . ; Write-Host "#>"',
+    "echo '<#'; Remove-Item -Recurse ~; echo '#>'",
+    '# <#\nRemove-Item -Recurse .\n# #>',
+    'pwsh -Command "Remove-Item <# comment #> -Recurse ."',
+    "pwsh -Command 'Remove-Item <# comment #> -Recurse .'",
+    'pwsh -Command "Write-Host \\"<#\\"; Remove-Item -Recurse . ; Write-Host \\"#>\\""',
+    'Remove-Item -Recurse dist,@(pwd)',
+    "Remove-Item -Recurse 'dist',@(Get-Location)",
+    "Remove-Item -Recurse dist,@('.')",
+    "Remove-Item -Recurse 'dist',@('C:\\')",
+    "Remove-Item -Recurse -Path:dist,@('~')",
+    'Remove-Item -Recurse: $true .',
+    'Remove-Item -Recurse -Filter:"" .',
+    "Remove-Item -Recurse -Exclude:'' ~",
+    'pwsh -Command \'Remove-Item -Recurse -Filter:"" C:\\\'',
+  ];
+  for (const command of blocked) {
+    const result = invoke(box, bash(command));
+    assert.equal(result.status, 2, `expected block for ${command}: ${result.stderr}`);
+    assert.match(result.stderr, /destructive command/);
+  }
+
+  const allowed = [
+    'Remove-Item -Recurse -Force .tmp',
+    'Remove-Item -Recurse -Force dist\\cache',
+    "Remove-Item -Recurse @('dist', 'cache')",
+    "Remove-Item -Recurse @('dist'), 'cache'",
+    'Remove-Item -Recurse build -Filter *',
+    'Remove-Item -Recurse build -Filter: *',
+    'Remove-Item -Recurse: $false .',
+    'Remove-Item -Recurse build -Include *.log',
+    'Remove-Item -Force .',
+    'Remove-Item -Recurse:$false .',
+    'ri -r node_modules',
+    'del -r .sandbox-claude',
+    'Remove-Item -Recurse $env:TEMP\\my-cache',
+  ];
+  for (const command of allowed) {
+    const result = invoke(box, bash(command));
+    assert.equal(result.status, 0, `expected allow for ${command}: ${result.stderr}`);
+  }
+});
+
 test('session start prunes expired locks and reports active countdowns', (t) => {
   const box = sandbox(t);
   assert.equal(box.cli('init', '--yes').status, 0);
