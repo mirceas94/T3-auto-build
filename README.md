@@ -452,7 +452,7 @@ Triage sizes the task, `L2`/`L3` plan and build in waves (foundations, core, tes
 
 ```mermaid
 flowchart TD
-  A(["$auto-build task or flags"]) --> B["Step 0 · preflight<br/>flags · repo policy · quotas · locks · baseline"]
+  A(["$auto-build task or flags"]) --> B["Step 0 · preflight<br/>flags · repo policy · quotas · locks · baseline · scoped lessons"]
 
   subgraph AUDIT ["Report-Only Audit (--audit)"]
     direction TB
@@ -474,11 +474,11 @@ flowchart TD
     end
 
     C -->|"L2 / L3"| E
-    D --> H{{"Step 5 · Verify & Audit<br/>tests + lint + other-provider audit<br/>(L0: self-check · L3: Dual Audit)"}}
+    D --> H{{"Step 5 · Verify & Audit<br/>tests + lint + other-provider audit<br/>two-sided test check · L2/L3 edge-case hunt · L3 Dual Audit"}}
     G --> H
     C -->|"--review<br/>(uncommitted diff)"| H
 
-    H -->|"failures / BLOCKERs"| I["Step 6 · Fix Round<br/>max 2 rounds · scoped re-audit"]
+    H -->|"failures / BLOCKERs"| I["Step 6 · Fix Round<br/>triage blockers · max 2 rounds · scoped re-audit"]
     I --> H
   end
 
@@ -488,7 +488,7 @@ flowchart TD
   C -.->|"--dry-run"| J
   E -.->|"--plan-only"| X["Save State & Stop<br/>resume with --resume"]
   I -.->|"still failing"| X
-  H -->|"approved"| J(["Step 7 · finish + Report + Model Trace<br/>lessons · ledger · optional --commit"])
+  H -->|"approved"| J(["Step 7 · finish + Report + Model Trace<br/>scoped lessons · ledger · optional --commit"])
   AU3 --> J
 
   classDef entry fill:#0c2438,stroke:#38bdf8,stroke-width:2px,color:#e0f2fe
@@ -510,9 +510,11 @@ flowchart TD
   class X pause
 ```
 
-1. **Step 0:** one [`preflight`](#preflight) call (the short text output, read in full) validates flags (exiting `2` on conflicts like `--audit --commit` or invalid `--live` URLs without moving saved runs), checks availability (`12h`-cached) and lock
+> **Always-on zero-token guardrails (Claude sessions):** throughout every step, [`pre-tool-use.mjs`](#hooks) (`PreToolUse` and, on Claude Code `>= 2.1.332`, `PreSkillShellCommand`) blocks disallowed `delegate_task` calls, real `.env` / secret-file edits and shell writes, net-new lint/type suppressions, `.git/` and Git config tampering, destructive Git/`rm`/PowerShell commands, and piped remote shells—recording a local heartbeat (`doctor`) and 7-day redacted block log (`status`).
+
+1. **Step 0:** one [`preflight`](#preflight) call (the short text output, read in full) validates flags (exiting `2` on conflicts like `--audit --commit` or invalid `--live` URLs without moving saved runs), applies any tightening-only [repo policy](#repository-policy-claudeauto-build-policyjson), checks availability (`12h`-cached) and lock
    rechecks, reads [provider quota](#quota-readers-and-pace), and returns locks, live ladders, the
-   `git status --porcelain -uall` baseline and resume state. When the
+   `git status --porcelain -uall` baseline, matching path-scoped lessons (`lessons: <matched>/<total>`), and resume state. When the
    [parent model's](#parent-model) weekly quota is known and under 20%, `preflight` adds a warning
    suggesting `--budget` (without changing the parent; `quota.claudeUsage: false` turns Claude quota off).
    Without the CLI on `PATH`, the skill reads the availability and cooldown files directly.
@@ -629,8 +631,9 @@ Three practical nuances to keep in mind:
   directories.
 - **Hook enforcement scope:** [`pre-tool-use.mjs`](#hooks) is wired through `~/.claude/settings.json`
   and runs on Claude sessions (including Claude delegated children). It enforces model allowlist,
-  ban, restriction, speed-mode, and cooldown guards on `delegate_task` calls (plus secret-file and
-  destructive-command guards on `Edit`, `Write`, `MultiEdit`, and `Bash`), not on T3 Code's UI
+  ban, restriction, speed-mode, and cooldown guards on `delegate_task` calls (plus secret-file,
+  net-new suppression, `.git/` tamper, and destructive-command guards on `Edit`, `Write`, `MultiEdit`,
+  `Bash`, and `PreSkillShellCommand` on Claude Code `>= 2.1.332`), not on T3 Code's UI
   thread model picker. Non-Claude starting threads (Codex or Antigravity) follow the mirrored
   `SKILL.md` and `t3-auto-build preflight`, but `~/.claude/settings.json` hooks
   do not intercept the non-Claude parent turn itself.
@@ -790,7 +793,7 @@ t3-auto-build ref cooldowns
 ```
 
 Topics are `flags` (inline run flags), `cooldowns` (lock keys and the canary recheck), `state` (resume
-file and ledger), `rules` (handoff packet order and isolation, `Decided:` contract lines, evidence-only audits, model check, contract freeze, fix-round limit, audit veto, builder status, scoped re-audit, parent
+file, path-scoped lessons, and ledger), `rules` (handoff packet order and isolation, `Decided:` contract lines, evidence-only audits, two-sided test check, L2/L3 edge-case hunt, entry-point proof & verdict triage, model check, contract freeze, fix-round limit, audit veto, builder status, scoped re-audit, parent
 quota, unverified items, delegate role rules, and delegate/parent output formats), `audit` (whole-project `--audit` pipeline, 12 lenses, verification/merge rules, and delta report format) and
 `all`, filled in with your paths and models. `init` and `upgrade` also install the `rules` text as
 `<config dir>/auto-build-rules.md`, which the skill reads directly.
@@ -1183,7 +1186,7 @@ PreToolUse guards:
 - **Shell `.env` writes & remote pipes** (`Bash`, `PreSkillShellCommand`): shell writes (`>`, `>>`, `tee`,
   `sed -i`, `cp`, `mv`, `dd of=`, PowerShell write cmdlets) targeting real `.env` files, and piped/substituted
   remote shell execution (`curl`/`wget`/`iwr`/`irm` to `sh`/`bash`/`zsh`/`iex`/`Invoke-Expression`).
-- **Recursive deletion** (`Bash`): POSIX recursive `rm` (`-r`, `-rf`, `-fr`, `-r -f`, `--recursive`)
+- **Recursive deletion** (`Bash`, `PreSkillShellCommand`): POSIX recursive `rm` (`-r`, `-rf`, `-fr`, `-r -f`, `--recursive`)
   and PowerShell recursive removal (`Remove-Item`, `ri`, `rd`, `rmdir`, `del`, `erase` with `-Recurse`
   / `-r`; `-f`/`-Force` not required): blocked when a target starts with `/`, `\`, `~`, a drive path
   such as `C:/` or `C:\`, `$HOME`, `$env:USERPROFILE`, or `%USERPROFILE%`; contains a command
@@ -1191,7 +1194,7 @@ PreToolUse guards:
   `*`; has a `..` or `.git` segment; or is a dot-file glob such as `.*`. A command too costly to scan
   is also blocked.
 - **Delegate calls** (`delegate_task`, deferred `tool_call` wrappers targeting `delegate_task`, and
-  `acp-mcp-call` / `T3_ACP_MCP_CALL` `Bash` calls), in order: [speed mode](#speed-mode-guard), provider/model
+  `acp-mcp-call` / `T3_ACP_MCP_CALL` `Bash` / `PreSkillShellCommand` calls), in order: [speed mode](#speed-mode-guard), provider/model
   conflict, retired, user-banned, plan-restricted, availability, per-provider allowlist (a trailing
   `-YYYYMMDD` suffix is ignored), then cooldown locks.
 
