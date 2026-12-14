@@ -54,8 +54,15 @@ test('the changelog and security policy name the package version', () => {
     const text = read(changelog);
     const top = text.match(/^## \[(?!Unreleased\b).*$/m)?.[0] ?? '';
     assert.ok(top.startsWith(`## [${pkg.version}]`), `top CHANGELOG entry is "${top}"`);
+    const refs = new Map(
+      [...text.matchAll(/^\[(\d+\.\d+\.\d+)\]:\s+(\S+)\s*$/gm)].map(([, ver, url]) => [ver, url]),
+    );
     for (const [, ver] of text.matchAll(/^## \[(\d+\.\d+\.\d+)\]/gm)) {
-      assert.match(text, new RegExp(`^\\[${ver.replace(/\./g, '\\.')}\\]:\\s+https://github\\.com/mirceas94/T3-auto-build/(?:compare/v\\d+\\.\\d+\\.\\d+\\.\\.\\.v${ver.replace(/\./g, '\\.')}|releases/tag/v${ver.replace(/\./g, '\\.')})$`, 'm'), `CHANGELOG.md is missing reference link for [${ver}]`);
+      const url = refs.get(ver) ?? '';
+      const valid = url === `https://github.com/mirceas94/T3-auto-build/releases/tag/v${ver}`
+        || (url.endsWith(`...v${ver}`)
+          && /^https:\/\/github\.com\/mirceas94\/T3-auto-build\/compare\/v\d+\.\d+\.\d+\.\.\.v\d+\.\d+\.\d+$/.test(url));
+      assert.ok(valid, `CHANGELOG.md is missing reference link for [${ver}]`);
     }
   }
   const security = read(path.join(ROOT, 'SECURITY.md'));
