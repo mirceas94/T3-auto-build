@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import {
-  cleanRuns, clearLessons, listLessons, listRuns, showRun,
+  cleanRuns, clearLessons, formatLessonsList, listLessons, listRuns, showRun,
 } from '../lib/runs.mjs';
 import { sandbox, write } from './helpers.mjs';
 
@@ -89,4 +89,26 @@ test('runs and lessons refuse symlinked .claude / auto-build-saved directories',
   assert.throws(() => clearLessons({ cwd: project }), /symlink|outside/);
   assert.equal(fs.existsSync(path.join(outside, ID_1, 'auto-build-state.json')), true);
   assert.equal(fs.existsSync(path.join(outside, 'auto-build-lessons.md')), true);
+});
+
+test('lessons list parses and displays scope tags clearly alongside global lessons', (t) => {
+  const box = sandbox(t);
+  const lessonsPath = path.join(box.dir, '.claude', 'auto-build-lessons.md');
+  write(lessonsPath, [
+    '# Lessons',
+    '- 2026-12-07 global lesson',
+    '- 2026-12-08 [hooks/**, lib/policy.mjs] scoped guard rule',
+    '- [applies-to: lib/runs.mjs] undated scoped rule',
+  ].join('\n') + '\n');
+
+  const res = listLessons({ cwd: box.dir });
+  assert.equal(res.items.length, 3);
+  assert.equal(res.items[0].scoped, false);
+  assert.deepEqual(res.items[1].scopes, ['hooks/**', 'lib/policy.mjs']);
+  assert.deepEqual(res.items[2].scopes, ['lib/runs.mjs']);
+
+  const text = formatLessonsList(res);
+  assert.match(text, /^  - \[global\] 2026-12-07 global lesson$/m);
+  assert.match(text, /^  - \[hooks\/\*\*, lib\/policy\.mjs\] 2026-12-08 scoped guard rule$/m);
+  assert.match(text, /^  - \[lib\/runs\.mjs\] undated scoped rule$/m);
 });

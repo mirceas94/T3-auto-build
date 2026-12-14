@@ -29,9 +29,12 @@ The guards apply only when the hooks are installed and wired into `settings.json
 
 | Guard | Tools | Blocked |
 |---|---|---|
-| Secret files | `Edit`, `Write`, `MultiEdit` | A `file_path` for `.env` or `.env.*`, ending in `.pem`, `.key`, `.p12` or `.pfx`, or containing `id_rsa` or `id_ed25519`. An NTFS stream suffix (`:stream`, `::$DATA`) is ignored when matching |
-| Git | `Bash` | Text matching `git push` followed by `-f`, `--force` or `--mirror`, a `+ref` refspec, or `git reset --hard`, including after git global options such as `-C` or `-c` |
-| Recursive deletion | `Bash` | A recursive `rm` or PowerShell recursive removal (`Remove-Item`, `ri`, `rd`, `rmdir`, `del`, `erase` with `-Recurse` / `-r`) aimed at an absolute, drive or home path (`~`, `$HOME`, `$env:USERPROFILE`, `%USERPROFILE%`, `C:\`), a command substitution, a brace list such as `{a,b}`, a bare variable, the current directory (`.`), `*`, a `..` or `.git` segment, or a dot-file glob. A command too costly to scan is also blocked |
+| Secret files & `.env` templates | `Edit`, `Write`, `MultiEdit` | A `file_path` for real `.env` or `.env.*` (safe templates `.env.example`, `.env.sample`, `.env.template`, `.env.defaults`, `.env.dist` are allowed), ending in `.pem`, `.key`, `.p12` or `.pfx`, or containing `id_rsa` or `id_ed25519`. An NTFS stream suffix (`:stream`, `::$DATA`) is ignored when matching |
+| Net-new suppressions | `Edit`, `Write`, `MultiEdit` | Edits to source files (`.js`, `.jsx`, `.ts`, `.tsx`, `.mjs`, `.cjs`, `.mts`, `.cts`, `.vue`, `.svelte`, `.css`, `.scss`) that increase the count of comment suppressions (`eslint-disable*`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `biome-ignore*`). Pre-existing suppressions left unchanged are allowed |
+| Git internal/config tamper | `Edit`, `Write`, `MultiEdit`, `Bash`, `PreSkillShellCommand` | Writes into `.git/` (except `.git/info/exclude`) or `~/.gitconfig` / `.config/git/config`, plus dangerous `git -c` / `git config` / `GIT_CONFIG_*` execution keys (`core.hooksPath` outside the repo, non-disabled `core.fsmonitor`/`diff.external`, `core.sshCommand`, `filter.*.clean/smudge/process`, `!` shell aliases, and non-`/dev/null` `GIT_CONFIG_GLOBAL`/`GIT_CONFIG_SYSTEM`) |
+| Destructive Git & `.env` staging | `Bash`, `PreSkillShellCommand` | `git push` with `-f`, `--force`, `--mirror`, or `+ref` refspec; `git reset --hard`; `git clean -f`/`--force` (unless `--dry-run`/`-n`); `git checkout -- .` / `git checkout .`; `git restore .` (allowing `git restore --staged` / `-S` alone); and `git add` targeting real `.env` files |
+| Shell `.env` writes & remote pipes | `Bash`, `PreSkillShellCommand` | Shell writes (`>`, `>>`, `tee`, `sed -i`, `cp`, `mv`, `dd of=`, PowerShell write cmdlets) targeting real `.env` files, and remote downloads (`curl`, `wget`, `iwr`, `irm`, `Invoke-WebRequest`, `Invoke-RestMethod`) piped or substituted into a shell or `iex`/`Invoke-Expression` |
+| Recursive deletion | `Bash`, `PreSkillShellCommand` | A recursive `rm` or PowerShell recursive removal (`Remove-Item`, `ri`, `rd`, `rmdir`, `del`, `erase` with `-Recurse` / `-r`) aimed at an absolute, drive or home path (`~`, `$HOME`, `$env:USERPROFILE`, `%USERPROFILE%`, `C:\`), a command substitution, a brace list such as `{a,b}`, a bare variable, the current directory (`.`), `*`, a `..` or `.git` segment, or a dot-file glob. A command too costly to scan is also blocked |
 | Speed modes | `delegate_task`, `tool_call`, `Bash` (ACP) | A fast or priority mode, unless the config sets `allowFastModes` |
 | Provider conflicts | `delegate_task`, `tool_call`, `Bash` (ACP) | Two different known providers, or a model on a provider that does not host it |
 | Retired models | `delegate_task`, `tool_call`, `Bash` (ACP) | A retired model, whatever the config allows |
@@ -140,7 +143,7 @@ Bypasses of the following kinds are known limits, not vulnerabilities:
 - Other destructive commands.
 - Any other tool, including other shells, notebook edits, other MCP tools, and other ways to start an
   agent.
-- Reading secret files, writing them through `Bash`, or secret files with names not listed above.
+- Reading secret files, indirect writes through scripts or interpreters, or secret files with names not listed above.
 - Speed modes requested under other key names or values, or nested deeper than the scan.
 - Changes to the hooks, `settings.json`, the config, `catalog.overrides.json`, the cooldown file or the
   availability file by anyone who can write them. The guards do not protect these files.
@@ -160,6 +163,12 @@ A documented guard that fails on a plain, direct form of what it claims to block
   characters, so do not put secrets in it. It rotates to `.1` at `telemetry.maxBytes` (default 1 MiB)
   under a file lock, `stats` aggregates across the rotated `.1` and current ledgers, `telemetry.enabled:
   false` disables recording, and the ledger is kept by `uninstall`.
+- `pre-tool-use.mjs` also writes a local symlink-safe heartbeat (`<config dir>/auto-build-guard-seen.json`,
+  removed on `uninstall`) and appends blocked calls to `<config dir>/auto-build-guard.jsonl` (rotated to `.1`
+  at `min(telemetry.maxBytes, 512 KiB)` under a file lock, kept on `uninstall`). File contents and delegate
+  prompts are never logged, and secret-like tokens and assignments are redacted before writing. Logging errors
+  never affect hook exit codes. `PreSkillShellCommand` is wired in `settings.json` only when `claude --version`
+  is `>= 2.1.332`.
 - It runs official provider CLIs, which may use the network, for model probes (`sync-models`,
   `init --probe`, and `check-models` or `preflight` when the cache is stale or with `--refresh`; lock
   rechecks also probe), version checks (`check-models`, `preflight`, `doctor`). Quota reads (`quota check`,

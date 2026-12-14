@@ -4,6 +4,47 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.4.0] - 2026-12-14
+
+Version **3.4.0** strengthens built-in safety guardrails at zero LLM token cost, adds local guard observability in `doctor` and `status`, cuts prompt noise with path-scoped project lessons, and sharpens verification quality in `auto-build-rules.md` without adding a single byte to `SKILL.md`.
+
+### Highlights
+
+- **Deeper `PreToolUse` safety guards (0 LLM tokens):** automatically blocks net-new lint and type suppressions (`eslint-disable*`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `biome-ignore*`) while letting pre-existing suppressions pass unchanged; blocks destructive Git wipes (`git clean -f`, `git checkout -- .`, `git restore .`), `.git/` and `~/.gitconfig` tampering, dangerous Git config execution keys, and piped/substituted remote shell execution (`curl`/`wget`/`iwr`/`irm` → shell or `iex`).
+- **Smarter `.env` protection:** safe committed templates (`.env.example`, `.env.sample`, `.env.template`, `.env.defaults`, `.env.dist`) can now be edited freely, while shell writes (`>`, `>>`, `tee`, `sed -i`, `cp`, `mv`, PowerShell write cmdlets) and `git add` targeting real `.env` files are blocked.
+- **Guard observability & `PreSkillShellCommand`:** hooks now record a local heartbeat and a secret-redacted, rotated block log. `t3-auto-build doctor` warns if hooks are wired but have never fired (for example, when a session still needs a restart), `t3-auto-build status` summarizes blocks over the last 7 days, and `init` automatically wires `PreSkillShellCommand` on Claude Code `2.1.332` and newer while keeping older versions clean.
+- **Path-scoped project lessons (fewer wasted tokens):** lessons in `.claude/auto-build-lessons.md` now support optional path globs (such as `- [hooks/**, lib/policy.mjs] ...` or `[applies-to: ...]`) so `preflight` injects only the lessons relevant to your changed or planned files (`lessons: <matched>/<total>`), while plain lessons stay global.
+- **Sharper verification rules (`auto-build-rules.md`):** adds a two-sided test check (catching both hollow/weak and unnecessary tests), a compact L2/L3 edge-case hunt checklist, and entry-point reachability + verdict triage (`CONFIRMED`, `PLAUSIBLE`, `UNREACHABLE`, `INTENDED`) to prevent false-positive fix loops—with zero bytes added to `SKILL.md`.
+
+### Added
+
+- **Expanded `PreToolUse` / `PreSkillShellCommand` guards:**
+  - Blocks net-new comment suppressions across JS/TS/JSX/TSX/Vue/Svelte/CSS/SCSS edits while preserving existing suppressions and ignoring suppressions mentioned inside strings or regular expressions.
+  - Blocks `git clean -f`/`--force` (allowing dry runs), `git checkout -- .` / `git checkout .`, and `git restore .` (allowing stage-only `git restore --staged` / `-S`).
+  - Blocks writes to `.git/` (except `.git/info/exclude`) and `~/.gitconfig`, dangerous `git -c` / `--config-env` / `git config` / `GIT_CONFIG_*` execution keys (`core.hooksPath` outside the repo, non-disabled `core.fsmonitor` and `diff.external`, `core.sshCommand`, `filter.*.clean/smudge/process`, and `!` shell aliases), and piped or grouped remote shell execution across POSIX and PowerShell.
+  - Blocks shell writes and `git add` targeting real `.env` files while allowing safe committed templates (`.env.example`, `.env.sample`, `.env.template`, `.env.defaults`, `.env.dist`).
+- **Guard heartbeat, rotated block log & version-gated `PreSkillShellCommand`:**
+  - `PreToolUse` / `PreSkillShellCommand` records a local last-seen heartbeat and appends sanitized, secret-redacted block entries to a rotated local block log without ever altering hook exit codes on log failure.
+  - `t3-auto-build doctor` checks whether wired hooks have been observed firing and verifies `PreSkillShellCommand` wiring against your installed Claude Code version (`>= 2.1.332`).
+  - `t3-auto-build status` summarizes guard observation status and blocked calls over the last 7 days.
+- **Path-scoped lessons:**
+  - `preflight` matches scoped lessons against modified/untracked files and plan-referenced paths, falls back to global lessons when no files are modified or planned yet, and reports `lessons: <matched>/<total>`.
+  - `finish --lesson` accepts and normalizes optional scope prefixes, and `t3-auto-build lessons` displays `[global]` and `[scope]` tags clearly.
+
+### Changed
+
+- **Compact QA verification guidance:** updated installed `auto-build-rules.md` (`t3-auto-build ref rules`) with the two-sided test check, L2/L3 edge-case hunt checklist, and entry-point reachability / disputed-blocker triage rules while keeping `SKILL.md` size unchanged.
+- **Claude retry-watchdog note:** verified against Claude Code `2.1.346` that bare `CLAUDE_CODE_RETRY_WATCHDOG` is not recognized while `CLAUDE_CODE_RETRY_WATCHDOG_MAX_SUBAGENT_MODEL_LIMIT_WAIT_MS` exists as an internal setting, so `init` leaves `settings.json` untouched and documents the opt-in setting in the README.
+
+### Security
+
+- **Redacted, symlink-safe guard observability:** the guard heartbeat and rotated block log refuse symlinks and non-regular files, never log file contents, delegate prompts, or arbitrary `.env` shell write payloads, and scrub credential URLs (`scheme://user:pass@host`) and secret tokens before writing.
+- **Symlink-safe plan inspection:** `preflight` verifies `.claude` and `.claude/auto-build-plan.md` stay inside the project without following symlinks when extracting plan paths for scoped lesson filtering.
+
+### Updating from 3.3.x
+
+- Run `npx t3-auto-build@3.4.0 init --yes` (or `npm install -g t3-auto-build@3.4.0 && t3-auto-build init --yes`) to refresh hooks, `auto-build-rules.md`, and version-gated `PreSkillShellCommand` wiring while preserving your saved config, tiers, and ladders, then restart T3 Code (and any open Claude Code sessions).
+
 ## [3.3.0] - 2026-12-13
 
 Version **3.3.0** adds **GPT-6.3 Astra** to the standard Codex roster, introduces **per-repository safety policies** (`.claude/auto-build-policy.json`), adds a single read-only **`t3-auto-build status`** dashboard command, brings **Windows PowerShell deletion protection** up to parity with POSIX `rm`, and stops `init` from changing your Claude Code default model unless you pass `--parent`.
@@ -422,6 +463,7 @@ See [Migrating from v1](README.md#migrating-from-v1).
 - Hardened the recursive `rm` guard, cooldown handling, the pre-compact state boundary and
   `sync-models --force`.
 
+[3.4.0]: https://github.com/mirceas94/T3-auto-build/compare/v3.3.0...v3.4.0
 [3.3.0]: https://github.com/mirceas94/T3-auto-build/compare/v3.2.1...v3.3.0
 [3.2.1]: https://github.com/mirceas94/T3-auto-build/compare/v3.2.0...v3.2.1
 [3.2.0]: https://github.com/mirceas94/T3-auto-build/compare/v3.1.1...v3.2.0

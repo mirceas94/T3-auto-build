@@ -101,3 +101,42 @@ test('doctor flags symlinked availability and cooldown state files instead of fo
   assert.match(res.stdout, /fail.*unsafe path or symlink: auto-build-availability\.json/);
   assert.match(res.stdout, /fail.*unsafe path or symlink: auto-build-cooldowns\.json/);
 });
+
+test('doctor reports unobserved vs observed guard heartbeat and version-gated PreSkillShellCommand', (t) => {
+  const s = sandbox(t);
+  assert.equal(s.cli('init', '--yes', '--claude-tier', 'pro').status, 0);
+
+  // Fresh install before any hook has fired warns that PreToolUse has not been observed yet.
+  const before = s.cli('doctor');
+  assert.equal(before.status, 0, before.stderr);
+  assert.match(before.stdout, /warn.*PreToolUse guard is wired but has not been observed firing yet/);
+
+  // Firing the hook once records the heartbeat, turning doctor output to ok.
+  assert.equal(s.hook('pre-tool-use', { tool_name: 'Bash', tool_input: { command: 'echo ok' } }).status, 0);
+  const after = s.cli('doctor');
+  assert.equal(after.status, 0, after.stderr);
+  assert.match(after.stdout, /ok\s+PreToolUse guard observed/);
+
+  // Mock Claude 2.1.346 on PATH: doctor warns until init wires PreSkillShellCommand, then reports ok.
+  const bin = path.join(s.dir, 'claude-bin');
+  write(path.join(bin, 'claude'), '#!/bin/sh\necho "2.1.346 (Claude Code)"\n');
+  fs.chmodSync(path.join(bin, 'claude'), 0o755);
+  write(path.join(bin, 'claude.cmd'), '@echo 2.1.346 (Claude Code)\r\n');
+  const envWithModernClaude = { ...s.env, PATH: `${bin}${path.delimiter}${s.env.PATH}` };
+
+  const docMissing = spawnSync(process.execPath, [CLI, 'doctor', '--target', s.target], {
+    cwd: s.dir, env: envWithModernClaude, encoding: 'utf8',
+  });
+  assert.equal(docMissing.status, 0, docMissing.stderr);
+  assert.match(docMissing.stdout, /warn.*does not wire pre-tool-use\.mjs on PreSkillShellCommand/);
+
+  const reInit = spawnSync(process.execPath, [CLI, 'init', '--yes', '--target', s.target], {
+    cwd: s.dir, env: envWithModernClaude, encoding: 'utf8',
+  });
+  assert.equal(reInit.status, 0, reInit.stderr);
+  const docWired = spawnSync(process.execPath, [CLI, 'doctor', '--target', s.target], {
+    cwd: s.dir, env: envWithModernClaude, encoding: 'utf8',
+  });
+  assert.equal(docWired.status, 0, docWired.stderr);
+  assert.match(docWired.stdout, /ok\s+PreSkillShellCommand wired/);
+});
