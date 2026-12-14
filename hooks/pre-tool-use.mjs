@@ -461,7 +461,7 @@ function gitConfigEnvBlock(command) {
         }
       }
       if (/\b(?:core\.(?:hookspath|fsmonitor|sshcommand)|diff\.external|filter\.[^=\s]+\.(?:clean|smudge|process))\b/i.test(raw)
-        && !/^(?:['"]?\s*(?:core\.fsmonitor=(?:false|0|no|off|)|diff\.external=(?:false|0|no|off|))\s*['"]?\s*)+$/i.test(raw.trim())) {
+        && !/^['"]?(?:core\.fsmonitor|diff\.external)=(?:false|0|no|off|)['"]?(?:\s+['"]?(?:core\.fsmonitor|diff\.external)=(?:false|0|no|off|)['"]?)*$/i.test(raw.trim())) {
         return 'Blocked by safety hook: dangerous execution key in GIT_CONFIG_PARAMETERS is prohibited.';
       }
       if (/\balias\.[^=\s]+\s*=\s*['"]?\s*!/i.test(raw)) {
