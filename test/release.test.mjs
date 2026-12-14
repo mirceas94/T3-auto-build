@@ -51,8 +51,12 @@ test('release metadata and assets meet the published contract', () => {
 test('the changelog and security policy name the package version', () => {
   const changelog = path.join(ROOT, 'CHANGELOG.md');
   if (fs.existsSync(changelog)) {
-    const top = read(changelog).match(/^## \[(?!Unreleased\b).*$/m)?.[0] ?? '';
+    const text = read(changelog);
+    const top = text.match(/^## \[(?!Unreleased\b).*$/m)?.[0] ?? '';
     assert.ok(top.startsWith(`## [${pkg.version}]`), `top CHANGELOG entry is "${top}"`);
+    for (const [, ver] of text.matchAll(/^## \[(\d+\.\d+\.\d+)\]/gm)) {
+      assert.match(text, new RegExp(`^\\[${ver.replace(/\./g, '\\.')}\\]:\\s+https://github\\.com/mirceas94/T3-auto-build/(?:compare/v\\d+\\.\\d+\\.\\d+\\.\\.\\.v${ver.replace(/\./g, '\\.')}|releases/tag/v${ver.replace(/\./g, '\\.')})$`, 'm'), `CHANGELOG.md is missing reference link for [${ver}]`);
+    }
   }
   const security = read(path.join(ROOT, 'SECURITY.md'));
   assert.match(security, new RegExp(`^\\| ${pkg.version.split('.')[0]}\\.x \\| Yes \\|`, 'm'));
