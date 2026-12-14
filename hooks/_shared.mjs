@@ -23,6 +23,8 @@ export const AVAILABILITY_FILE = 'auto-build-availability.json';
 export const QUOTA_FILE = 'auto-build-quota.json';
 export const RUNTIME_SNAPSHOT_FILE = 'auto-build-runtime.json';
 export const LEDGER_FILE = 'auto-build-ledger.jsonl';
+export const GUARD_SEEN_FILE = 'auto-build-guard-seen.json';
+export const GUARD_LOG_FILE = 'auto-build-guard.jsonl';
 export const SCHEMA_VERSION = 3;
 
 export const QUOTA_DEFAULTS = Object.freeze({

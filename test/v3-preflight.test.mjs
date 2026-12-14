@@ -452,3 +452,54 @@ test('--audit preserves active build state/plan, rejects incompatible flags, and
   assert.equal(cliErr.status, 2);
   assert.ok(JSON.parse(cliErr.stdout).errors.length > 0);
 });
+
+test('path-scoped lessons filter against git baseline and plan paths and report lessons: matched/total', { skip: !GIT && 'git is not installed' }, async (t) => {
+  const box = setup(t, { git: true });
+  const repo = path.join(box.dir, 'scoped-repo');
+  fs.mkdirSync(path.join(repo, '.claude'), { recursive: true });
+  fs.mkdirSync(path.join(repo, 'hooks'), { recursive: true });
+  fs.mkdirSync(path.join(repo, 'lib'), { recursive: true });
+  const git = (...args) => spawnSync(GIT, args, { cwd: repo, env: box.env, encoding: 'utf8' });
+  assert.equal(git('init', '-q').status, 0);
+  assert.equal(git('config', 'user.email', 'test@users.noreply.github.com').status, 0);
+  assert.equal(git('config', 'user.name', 'Test').status, 0);
+  fs.writeFileSync(path.join(repo, 'hooks', 'pre-tool-use.mjs'), '// hook\n');
+  fs.writeFileSync(path.join(repo, 'lib', 'policy.mjs'), '// policy\n');
+  assert.equal(git('add', '.').status, 0);
+  assert.equal(git('commit', '-q', '-m', 'init').status, 0);
+
+  fs.writeFileSync(path.join(repo, '.claude', 'auto-build-lessons.md'), [
+    '# Lessons',
+    '- 2026-12-01 global rule stays always included',
+    '- 2026-12-02 [hooks/**] hooks never import lib',
+    '- 2026-12-03 [applies-to: lib/policy.mjs] policy stays ratchet-only',
+    '- 2026-12-04 [Step 5] bracketed prose tag stays global',
+  ].join('\n') + '\n');
+
+  // Clean working tree + no plan -> falls back to global lessons only (2/4).
+  const cleanRes = await box.preflight({ cwd: repo });
+  assert.equal(cleanRes.lessonsMeta.matched, 2);
+  assert.equal(cleanRes.lessonsMeta.total, 4);
+  assert.deepEqual(cleanRes.lessons, [
+    '2026-12-01 global rule stays always included',
+    '2026-12-04 [Step 5] bracketed prose tag stays global',
+  ]);
+  assert.match(formatPreflight(cleanRes), /^lessons: 2\/4$/m);
+
+  // Touching hooks/pre-tool-use.mjs includes the hooks/** lesson (3/4).
+  fs.writeFileSync(path.join(repo, 'hooks', 'pre-tool-use.mjs'), '// hook updated\n');
+  const hookRes = await box.preflight({ cwd: repo });
+  assert.equal(hookRes.lessonsMeta.matched, 3);
+  assert.equal(hookRes.lessonsMeta.total, 4);
+  assert.ok(hookRes.lessons.some((l) => l.includes('hooks never import lib')));
+  assert.equal(hookRes.lessons.some((l) => l.includes('policy stays ratchet-only')), false);
+  assert.match(formatPreflight(hookRes), /^lessons: 3\/4$/m);
+
+  // Referencing lib/policy.mjs in auto-build-plan.md includes the policy lesson too (4/4).
+  fs.writeFileSync(path.join(repo, '.claude', 'auto-build-plan.md'), '## Waves\n- Wave 1: `lib/policy.mjs` - tighten\n');
+  const planRes = await box.preflight({ cwd: repo });
+  assert.equal(planRes.lessonsMeta.matched, 4);
+  assert.equal(planRes.lessonsMeta.total, 4);
+  assert.ok(planRes.lessons.some((l) => l.includes('policy stays ratchet-only')));
+  assert.match(formatPreflight(planRes), /^lessons: 4\/4$/m);
+});

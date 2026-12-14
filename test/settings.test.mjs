@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HOOKS, mergeSettings, unmergeSettings } from '../lib/settings.mjs';
+import {
+  HOOKS, PRE_SKILL_SHELL_MIN_VERSION, detectClaudeVersion, mergeSettings, parseClaudeVersion,
+  supportsPreSkillShellCommand, taggedHooks, unmergeSettings,
+} from '../lib/settings.mjs';
 
 const merge = (data, previous, parent = { model: 'opus', effort: 'high' }) =>
   mergeSettings(data, 'C:/config', 35, previous, parent);
@@ -61,4 +64,34 @@ test('PreToolUse hook matcher covers deferred tool_call wrappers as well as dele
   for (const tool of ['Edit', 'Write', 'MultiEdit', 'Bash', 'delegate_task', 'mcp__t3-code__delegate_task', 'tool_call', 'mcp__t3-code__tool_call']) {
     assert.match(tool, matcher, tool);
   }
+});
+
+test('PreSkillShellCommand is version-gated to Claude Code >= 2.1.332 and removed on older versions', () => {
+  assert.equal(PRE_SKILL_SHELL_MIN_VERSION, '2.1.332');
+  assert.deepEqual(parseClaudeVersion('2.1.346 (Claude Code)'), [2, 1, 346]);
+  assert.equal(parseClaudeVersion('unknown'), null);
+  assert.equal(supportsPreSkillShellCommand('2.1.331 (Claude Code)'), false);
+  assert.equal(supportsPreSkillShellCommand('2.1.332 (Claude Code)'), true);
+  assert.equal(supportsPreSkillShellCommand('2.2.0 (Claude Code)'), true);
+  assert.equal(supportsPreSkillShellCommand('3.0.0'), true);
+  assert.equal(supportsPreSkillShellCommand(null), false);
+
+  // detectClaudeVersion uses injected which/runner cleanly.
+  assert.equal(
+    detectClaudeVersion({
+      which: () => '/mock/claude',
+      runner: () => ({ status: 0, stdout: '2.1.346 (Claude Code)\n', stderr: '' }),
+    }),
+    '2.1.346',
+  );
+  assert.equal(detectClaudeVersion({ which: () => null }), null);
+
+  // Supported version wires PreSkillShellCommand.
+  const modern = mergeSettings({}, 'C:/config', 35, undefined, undefined, { claudeVersion: '2.1.346' });
+  assert.ok(taggedHooks(modern.data).some((entry) => entry.event === 'PreSkillShellCommand' && entry.hook.command.includes('pre-tool-use.mjs')));
+
+  // Re-running on an older Claude version cleanly removes the managed PreSkillShellCommand entry.
+  const older = mergeSettings(modern.data, 'C:/config', 35, modern.env, undefined, { claudeVersion: '2.1.200' });
+  assert.equal(taggedHooks(older.data).some((entry) => entry.event === 'PreSkillShellCommand'), false);
+  assert.equal(older.data.hooks.PreSkillShellCommand, undefined);
 });

@@ -1,14 +1,22 @@
 // PreToolUse guardrails. Exit 2 blocks the tool call; every blocked path writes its reason to stderr.
+import fs from 'node:fs';
 import path from 'node:path';
 import { isLocked, readCooldowns } from './_quota.mjs';
 import {
-  AVAILABILITY_FILE, COOLDOWN_FILE, MAX_PAYLOAD_BYTES, canonicalProvider, configDirOf, effectiveAllowlist,
-  fastModeRequested, isBanned, isObject, isPlanRestricted, isSupportedSchema, loadConfig, matchRetired, modelKeys,
-  normalizeModel, payloadProblem, prop, readAvailability, readPayload, resolveTarget, restrictedBy, str, warn,
+  AVAILABILITY_FILE, COOLDOWN_FILE, GUARD_LOG_FILE, GUARD_SEEN_FILE, MAX_PAYLOAD_BYTES, canonicalProvider,
+  configDirOf, effectiveAllowlist, fastModeRequested, isBanned, isObject, isPlanRestricted, isSupportedSchema,
+  loadConfig, matchRetired, modelKeys, normalizeModel, payloadProblem, prop, readAvailability, readPayload,
+  resolveTarget, restrictedBy, retryBusy, str, warn, withFileLock, writeFileAtomic,
 } from './_shared.mjs';
 
 // (?=\n?$) mirrors .NET's "$", which also matches before a trailing newline.
-const SECRET_PATHS = [/(^|[\\/]|^[a-z]:)\.env((?=\n?$)|\.)/i, /\.(pem|key|p12|pfx)(?=\n?$)/i, /id_rsa|id_ed25519/i];
+const REAL_ENV_RE = /(^|[\\/]|^[a-z]:)\.env((?=\n?$)|\.)/i;
+const SAFE_ENV_TEMPLATE_RE = /(^|[\\/]|^[a-z]:)\.env\.(?:example|sample|template|defaults|dist)(?=\n?$)/i;
+const OTHER_SECRET_PATHS = [/\.(pem|key|p12|pfx)(?=\n?$)/i, /id_rsa|id_ed25519/i];
+const SUPPRESSION_SOURCE_EXT_RE = /\.(?:[cm]?[jt]sx?|vue|svelte|s?css)(?=\n?$)/i;
+const SUPPRESSION_MARKUP_EXT_RE = /\.(?:vue|svelte)(?=\n?$)/i;
+const SUPPRESSION_DIRECTIVE_RE = /(?:^|[\s*!/-])(?:eslint-disable(?:-next-line|-line)?|biome-ignore(?:-all|-start|-end)?|@ts-(?:ignore|expect-error|nocheck))(?=$|[\s:,;*/-])/gi;
+const MAX_EXISTING_READ_BYTES = 2 * 1024 * 1024;
 
 const SCAN_LIMIT = 5e7;
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
@@ -19,6 +27,279 @@ function stripNtfsStream(file) {
   const prefix = match ? match[1] : '';
   const base = match ? match[2] : file;
   return prefix + base.replace(/:[^\r\n]*/, '');
+}
+
+/** True when `candidate` names a real `.env` / `.env.*` file (excluding safe committed templates). */
+function isRealEnvPath(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) return false;
+  const cleaned = raw.trim().replace(/^["']|["']$/g, '');
+  const stripped = stripNtfsStream(cleaned);
+  const candidates = stripped === cleaned ? [cleaned] : [cleaned, stripped];
+  return candidates.some((candidate) => REAL_ENV_RE.test(candidate) && !SAFE_ENV_TEMPLATE_RE.test(candidate));
+}
+
+/** True when `file` targets any secret/credential file (real `.env`, keys, certs, SSH keys). */
+function isSecretFilePath(file) {
+  const stripped = stripNtfsStream(file);
+  const candidates = stripped === file ? [file] : [file, stripped];
+  return candidates.some((candidate) =>
+    (REAL_ENV_RE.test(candidate) && !SAFE_ENV_TEMPLATE_RE.test(candidate))
+    || OTHER_SECRET_PATHS.some((pattern) => pattern.test(candidate)));
+}
+
+/** True when `raw` writes into `.git/` (except `.git/info/exclude`) or `~/.gitconfig` / `.config/git/config`. */
+function isGitInternalOrConfigPath(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) return false;
+  const cleaned = stripNtfsStream(raw.trim().replace(/^["']|["']$/g, '')).replace(/[\r\n]+$/, '');
+  if (!cleaned) return false;
+  const slash = cleaned.replace(/\\/g, '/').replace(/\/+$/, '');
+  if (!slash) return false;
+  // Preserve leading drive/home/env prefix while normalizing dot segments in the path body.
+  const prefixMatch = slash.match(/^([a-z]:|~|\$\{?(?:env:)?(?:home|userprofile)\}?|%(?:home|userprofile)%)/i);
+  const prefix = prefixMatch ? prefixMatch[1] : '';
+  const body = prefix ? slash.slice(prefix.length) : slash;
+  const normBody = body ? path.posix.normalize(body) : '';
+  const normFull = `${prefix}${normBody}`.replace(/\/+$/, '');
+  const forms = [slash, normFull];
+  if (forms.some((f) => /(?:^|\/)\.gitconfig$/i.test(f) || /(?:^|\/)\.config\/git\/config$/i.test(f))) {
+    return true;
+  }
+  const touchesGitDir = forms.some((f) => /(?:^|\/)\.git(?:$|\/)/i.test(f));
+  if (!touchesGitDir) return false;
+  const isAllowedExclude = /(?:^|\/)\.git\/info\/exclude$/i.test(slash)
+    && /(?:^|\/)\.git\/info\/exclude$/i.test(normFull)
+    && !slash.split('/').includes('..');
+  return !isAllowedExclude;
+}
+
+/**
+ * Counts lint/type suppression directives inside comments (`//`, `/*...*\/`, and `<!--...-->` for Vue/Svelte)
+ * in linear O(n) time while skipping string literals, template literals, and regex literals.
+ */
+function countSuppressions(text, isMarkup = false) {
+  if (typeof text !== 'string' || !text) return 0;
+  let count = 0;
+  const addFromComment = (body) => {
+    const matches = body.match(SUPPRESSION_DIRECTIVE_RE);
+    if (matches) count += matches.length;
+  };
+  const n = text.length;
+  let i = 0;
+  let prevNonSpace = '';
+  const tplBraces = [];
+  const regexAllowedAfter = (ch, beforeIdx) => {
+    if (!ch) return true;
+    // Never treat `<` (JSX closing tag `</div>`) as starting a regex literal.
+    if ('([,=:[!&|?;{~^%'.includes(ch)) return true;
+    if (ch === '+' || ch === '-') {
+      // Postfix `a++ / b` and `a-- / b` divide rather than start a regex literal.
+      const prefix = text.slice(Math.max(0, beforeIdx - 12), beforeIdx).trimEnd();
+      return !/(?:\+\+|--)$/.test(prefix);
+    }
+    const prefix = text.slice(Math.max(0, beforeIdx - 12), beforeIdx).trimEnd();
+    return /(?:^|[^\w$])(?:return|case|throw|in|of|typeof|void|delete|yield|await|else|do)$/.test(prefix);
+  };
+  while (i < n) {
+    const ch = text[i];
+    const next = text[i + 1];
+    if (ch === '/' && next === '/') {
+      const start = i + 2;
+      const nl = text.indexOf('\n', start);
+      const end = nl < 0 ? n : nl;
+      addFromComment(text.slice(start, end));
+      i = nl < 0 ? n : nl + 1;
+      prevNonSpace = '';
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      const start = i + 2;
+      const close = text.indexOf('*/', start);
+      const end = close < 0 ? n : close;
+      addFromComment(text.slice(start, end));
+      i = close < 0 ? n : close + 2;
+      continue;
+    }
+    if (isMarkup && ch === '<' && text.startsWith('<!--', i)) {
+      const start = i + 4;
+      const close = text.indexOf('-->', start);
+      const end = close < 0 ? n : close;
+      addFromComment(text.slice(start, end));
+      i = close < 0 ? n : close + 3;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      const q = ch;
+      i += 1;
+      while (i < n && text[i] !== '\n') {
+        if (text[i] === '\\' && i + 1 < n) i += 2;
+        else if (text[i] === q) { i += 1; break; }
+        else i += 1;
+      }
+      prevNonSpace = q;
+      continue;
+    }
+    if (ch === '`') {
+      i += 1;
+      while (i < n) {
+        if (text[i] === '\\' && i + 1 < n) i += 2;
+        else if (text[i] === '$' && text[i + 1] === '{') {
+          tplBraces.push(1);
+          i += 2;
+          prevNonSpace = '{';
+          break;
+        } else if (text[i] === '`') {
+          i += 1;
+          prevNonSpace = '`';
+          break;
+        } else {
+          i += 1;
+        }
+      }
+      continue;
+    }
+    if (tplBraces.length) {
+      if (ch === '{') {
+        tplBraces[tplBraces.length - 1] += 1;
+        prevNonSpace = '{';
+        i += 1;
+        continue;
+      }
+      if (ch === '}') {
+        tplBraces[tplBraces.length - 1] -= 1;
+        i += 1;
+        if (tplBraces[tplBraces.length - 1] === 0) {
+          tplBraces.pop();
+          while (i < n) {
+            if (text[i] === '\\' && i + 1 < n) i += 2;
+            else if (text[i] === '$' && text[i + 1] === '{') {
+              tplBraces.push(1);
+              i += 2;
+              prevNonSpace = '{';
+              break;
+            } else if (text[i] === '`') {
+              i += 1;
+              prevNonSpace = '`';
+              break;
+            } else {
+              i += 1;
+            }
+          }
+          continue;
+        }
+        prevNonSpace = '}';
+        continue;
+      }
+    }
+    if (ch === '/' && !isMarkup && regexAllowedAfter(prevNonSpace, i)) {
+      let j = i + 1;
+      let inClass = false;
+      let closed = false;
+      while (j < n && text[j] !== '\n') {
+        if (text[j] === '\\' && j + 1 < n) { j += 2; continue; }
+        if (text[j] === '[') inClass = true;
+        else if (text[j] === ']') inClass = false;
+        else if (text[j] === '/' && !inClass) { closed = true; j += 1; break; }
+        j += 1;
+      }
+      if (closed) {
+        while (j < n && /[a-z]/i.test(text[j])) j += 1;
+        i = j;
+        prevNonSpace = '/';
+        continue;
+      }
+    }
+    if (!/\s/.test(ch)) prevNonSpace = ch;
+    else if (ch === '\n') prevNonSpace = '';
+    i += 1;
+  }
+  return count;
+}
+
+/** Reads an existing regular non-symlink file (capped at 2 MiB) for net-new suppression comparison on `Write`. */
+function readExistingSource(file, cwd) {
+  try {
+    const resolved = path.isAbsolute(file) ? file : path.resolve(cwd || process.cwd(), file);
+    const stat = fs.lstatSync(resolved, { throwIfNoEntry: false });
+    if (!stat || stat.isSymbolicLink() || !stat.isFile() || stat.size > MAX_EXISTING_READ_BYTES) return '';
+    return fs.readFileSync(resolved, 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+/** Blocks net-new lint/type suppressions on Edit/Write/MultiEdit of supported source files. */
+function suppressionBlock(tool, input, file, cwd) {
+  const stripped = stripNtfsStream(file);
+  if (!SUPPRESSION_SOURCE_EXT_RE.test(stripped)) return null;
+  const isMarkup = SUPPRESSION_MARKUP_EXT_RE.test(stripped);
+  const lower = tool.toLowerCase();
+  if (lower === 'edit') {
+    const oldStr = str(prop(input, 'old_string') ?? prop(input, 'old_str'));
+    const newStr = str(prop(input, 'new_string') ?? prop(input, 'new_str'));
+    const replaceAll = prop(input, 'replace_all') === true;
+    const existing = readExistingSource(stripped, cwd);
+    if (existing && oldStr && existing.includes(oldStr)) {
+      const simulated = replaceAll
+        ? existing.replaceAll(oldStr, () => newStr)
+        : existing.replace(oldStr, () => newStr);
+      if (countSuppressions(simulated, isMarkup) > countSuppressions(existing, isMarkup)) {
+        return `Blocked by safety hook: net-new lint/type suppression in '${file}' is prohibited.`;
+      }
+      return null;
+    }
+    const before = countSuppressions(oldStr, isMarkup);
+    const after = countSuppressions(newStr, isMarkup);
+    if (after > before) {
+      return `Blocked by safety hook: net-new lint/type suppression in '${file}' is prohibited.`;
+    }
+    return null;
+  }
+  if (lower === 'multiedit') {
+    const edits = prop(input, 'edits');
+    if (!Array.isArray(edits)) return null;
+    const existing = readExistingSource(stripped, cwd);
+    if (existing) {
+      let simulated = existing;
+      let allMatched = true;
+      for (const edit of edits) {
+        if (!isObject(edit)) continue;
+        const oldStr = str(prop(edit, 'old_string') ?? prop(edit, 'old_str'));
+        const newStr = str(prop(edit, 'new_string') ?? prop(edit, 'new_str'));
+        const replaceAll = prop(edit, 'replace_all') === true;
+        if (!oldStr || !simulated.includes(oldStr)) { allMatched = false; break; }
+        simulated = replaceAll
+          ? simulated.replaceAll(oldStr, () => newStr)
+          : simulated.replace(oldStr, () => newStr);
+      }
+      if (allMatched) {
+        if (countSuppressions(simulated, isMarkup) > countSuppressions(existing, isMarkup)) {
+          return `Blocked by safety hook: net-new lint/type suppression in '${file}' is prohibited.`;
+        }
+        return null;
+      }
+    }
+    let delta = 0;
+    for (const edit of edits) {
+      if (!isObject(edit)) continue;
+      const before = countSuppressions(str(prop(edit, 'old_string') ?? prop(edit, 'old_str')), isMarkup);
+      const after = countSuppressions(str(prop(edit, 'new_string') ?? prop(edit, 'new_str')), isMarkup);
+      delta += after - before;
+    }
+    if (delta > 0) {
+      return `Blocked by safety hook: net-new lint/type suppression in '${file}' is prohibited.`;
+    }
+    return null;
+  }
+  if (lower === 'write') {
+    const content = str(prop(input, 'content'));
+    const after = countSuppressions(content, isMarkup);
+    if (after === 0) return null;
+    const before = countSuppressions(readExistingSource(stripped, cwd), isMarkup);
+    if (after > before) {
+      return `Blocked by safety hook: net-new lint/type suppression in '${file}' is prohibited.`;
+    }
+  }
+  return null;
 }
 
 // Groups: redirection, command separator, word ($(...) stays in its word).
@@ -53,55 +334,821 @@ function isProtectedTarget(arg) {
     || /^\.[^/]*[*?[{]/.test(relative) || /(^|\/)(\.\.|\.git)($|\/)/i.test(relative);
 }
 
-const GIT_GLOBAL_VALUE_OPTS = new Set(['-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--super-prefix', '--attr-source']);
+const GIT_GLOBAL_VALUE_OPTS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--super-prefix', '--attr-source']);
 const GIT_PUSH_VALUE_OPTS = new Set(['-o', '--push-option', '--repo', '--receive-pack', '--exec']);
+const GIT_CHECKOUT_VALUE_OPTS = new Set(['-b', '-B', '--orphan', '--conflict', '--pathspec-from-file', '-U', '--unified']);
+const GIT_RESTORE_VALUE_OPTS = new Set(['--source', '--conflict', '--pathspec-from-file']);
+const GIT_ADD_VALUE_OPTS = new Set(['--pathspec-from-file', '--chmod']);
+const GIT_CONFIG_VALUE_OPTS = new Set(['-f', '--file', '--blob', '--default', '--type', '--value', '--comment']);
+const GIT_CONFIG_READ_OPTS = new Set([
+  '--get', '--get-all', '--get-regexp', '--get-urlmatch', '--list', '-l',
+  '--show-origin', '--show-scope', '--unset', '--unset-all', '--remove-section', '--rename-section', '-e', '--edit',
+]);
 
-/** True when any git invocation in the command runs force push (flags, --mirror or +refspec) or reset --hard, even after global options. */
-function isDestructiveGit(command) {
-  const text = command.replace(/\\\r?\n/g, ' ');
+/** True when `val` contains an unexpanded shell/env reference whose runtime value cannot be verified safe. */
+const hasUnverifiedEnvRef = (val) => /(?:\$\{|\$[a-z_]|%[a-z_]\w*%|\$\(|`)/i.test(val);
+
+/** True when a git config key+value enables external command execution or escapes hooks outside the repo. */
+function isDangerousGitConfig(rawKey, rawValue, hasValue, { unknownValue = false } = {}) {
+  if (!hasValue) return false;
+  const key = String(rawKey ?? '').trim().toLowerCase();
+  const val = String(rawValue ?? '').trim();
+  if (!key) return false;
+  const unverified = unknownValue || hasUnverifiedEnvRef(val);
+  if (key === 'core.hookspath') {
+    if (unverified) return true;
+    if (!val) return false;
+    if (/^(?:[/\\~]|[a-z]:|[$%])/i.test(val)) return true;
+    return val.replace(/\\/g, '/').split('/').some((seg) => seg === '..');
+  }
+  if (key === 'core.fsmonitor' || key === 'diff.external') {
+    if (unverified) return true;
+    return !/^(?:|false|0|no|off)$/i.test(val);
+  }
+  if (key === 'core.sshcommand') return unverified || val !== '';
+  if (/^filter\..+\.(?:clean|smudge|process)$/.test(key)) return unverified || val !== '';
+  if (key.startsWith('alias.')) return unverified || val.startsWith('!');
+  return false;
+}
+
+/** True when a pathspec targets the whole working tree (`.`, `./`, `:/`, `*`). */
+function isBroadGitPathspec(arg) {
+  const norm = arg.replace(/\\/g, '/').replace(/^(\.\/+)+/, '').replace(/\/+$/, '');
+  return norm === '' || norm === '.' || norm === ':/' || norm === ':*' || norm === '*';
+}
+
+/** Extracts unquoted shell environment assignments (`VAR=val`, `env VAR=val`, `export VAR=val`, `$env:VAR = val`). */
+function collectGitConfigEnvAssignments(command) {
+  const assignments = [];
+  const pushAssign = (name, rawVal) => {
+    const key = String(name ?? '').trim().toUpperCase();
+    if (!key.startsWith('GIT_CONFIG_')) return;
+    assignments.push({ name: key, value: unquoteShellArg(String(rawVal ?? ''), false) });
+  };
+  const candidates = [command, ...extractShellRunnerPayloads(command)];
+  for (const candidate of candidates) {
+    const unfolded = candidate.replace(/\\\r?\n/g, ' ').replace(/`\r?\n/g, ' ');
+    const pipelines = splitPipelines(lexSimpleShell(unfolded));
+    for (const pipeline of pipelines) {
+      for (const cmdTokens of pipeline) {
+        const words = [];
+        let redirected = false;
+        for (const tok of cmdTokens) {
+          if (tok.type === 'redir') { redirected = true; continue; }
+          if (redirected) { redirected = false; continue; }
+          if (tok.type === 'word') words.push(tok.text);
+        }
+        if (!words.length) continue;
+        // PowerShell `$env:GIT_CONFIG_... = value` or `$env:GIT_CONFIG_...=value`.
+        const psFirst = words[0].match(/^\$env:(GIT_CONFIG_[A-Z0-9_]+)(?:=(.*))?$/i);
+        if (psFirst) {
+          if (psFirst[2] !== undefined) pushAssign(psFirst[1], psFirst[2]);
+          else if (words[1] === '=' && words[2] !== undefined) pushAssign(psFirst[1], words[2]);
+          continue;
+        }
+        // POSIX leading env assignments (`VAR=val ... cmd`) and `env`/`export` builtins.
+        let idx = 0;
+        while (idx < words.length) {
+          const w = words[idx];
+          if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) {
+            const eq = w.indexOf('=');
+            pushAssign(w.slice(0, eq), w.slice(eq + 1));
+            idx += 1;
+            continue;
+          }
+          const cmd = normalizeCmdName(w);
+          if (cmd === 'env' || cmd === 'export') {
+            idx += 1;
+            while (idx < words.length) {
+              const next = words[idx];
+              if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(next)) {
+                const eq = next.indexOf('=');
+                pushAssign(next.slice(0, eq), next.slice(eq + 1));
+                idx += 1;
+              } else if (next.startsWith('-')) {
+                idx += 1;
+              } else {
+                break;
+              }
+            }
+            break;
+          }
+          break;
+        }
+      }
+    }
+  }
+  return assignments;
+}
+
+/** Checks `GIT_CONFIG_*` environment variable assignments in a shell command for dangerous git execution config. */
+function gitConfigEnvBlock(command) {
+  const assignments = collectGitConfigEnvAssignments(command);
+  if (!assignments.length) return null;
+  const keyMap = new Map();
+  const valMap = new Map();
+  for (const { name, value } of assignments) {
+    if (name === 'GIT_CONFIG_GLOBAL' || name === 'GIT_CONFIG_SYSTEM') {
+      const val = value.trim();
+      if (val && !/^(?:\/dev\/null|nul)$/i.test(val)) {
+        return `Blocked by safety hook: setting ${name}='${val}' is prohibited.`;
+      }
+    } else if (name === 'GIT_CONFIG_PARAMETERS') {
+      const raw = value;
+      for (const pair of raw.matchAll(/([a-z0-9_.-]+)\s*=\s*([^'"\s;]*)/gi)) {
+        if (isDangerousGitConfig(pair[1], pair[2], true)) {
+          return `Blocked by safety hook: dangerous git config key '${pair[1]}' in GIT_CONFIG_PARAMETERS is prohibited.`;
+        }
+      }
+      if (/\b(?:core\.(?:hookspath|fsmonitor|sshcommand)|diff\.external|filter\.[^=\s]+\.(?:clean|smudge|process))\b/i.test(raw)
+        && !/^(?:['"]?\s*(?:core\.fsmonitor=(?:false|0|no|off|)|diff\.external=(?:false|0|no|off|))\s*['"]?\s*)+$/i.test(raw.trim())) {
+        return 'Blocked by safety hook: dangerous execution key in GIT_CONFIG_PARAMETERS is prohibited.';
+      }
+      if (/\balias\.[^=\s]+\s*=\s*['"]?\s*!/i.test(raw)) {
+        return 'Blocked by safety hook: shell alias in GIT_CONFIG_PARAMETERS is prohibited.';
+      }
+    } else {
+      const km = name.match(/^GIT_CONFIG_KEY_(\d+)$/);
+      if (km) keyMap.set(km[1], value);
+      const vm = name.match(/^GIT_CONFIG_VALUE_(\d+)$/);
+      if (vm) valMap.set(vm[1], value);
+    }
+  }
+  for (const [idx, key] of keyMap.entries()) {
+    const hasLiteral = valMap.has(idx);
+    const val = hasLiteral ? valMap.get(idx) : '';
+    if (isDangerousGitConfig(key, val, true, { unknownValue: !hasLiteral })) {
+      return `Blocked by safety hook: dangerous git config key '${key}' via GIT_CONFIG_KEY_${idx} is prohibited.`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Checks every `git` invocation in `command` for:
+ * - destructive operations: force push / `--mirror` / `+refspec`, `reset --hard`, `clean -f/--force` (non-dry-run),
+ *   `checkout -- .` / `checkout .`, `restore .` (allowing `--staged`/`-S` alone)
+ * - dangerous config execution keys via `-c`, `--config-env`, or `git config`
+ * - `git add` targeting real `.env` files (allowing safe templates)
+ */
+function gitCommandBlock(command) {
+  const envReason = gitConfigEnvBlock(command);
+  if (envReason) return envReason;
+  const text = command.replace(/\\\r?\n/g, ' ').replace(/`\r?\n/g, ' ');
   const calls = [...text.matchAll(/(?<![\w.-])git(?:\.exe)?["']?(?=[\s<>])/gi)];
-  if (calls.length * text.length > SCAN_LIMIT) return true;
-  return calls.some((hit) => {
+  if (calls.length * text.length > SCAN_LIMIT) {
+    return `Blocked by safety hook: destructive command '${command}' is prohibited.`;
+  }
+  for (const hit of calls) {
     const rest = text.slice(hit.index + hit[0].length);
-    return SHELL_TOKENS.some((tokens) => {
+    for (const tokens of SHELL_TOKENS) {
       let redirected = false;
       let skipNext = false;
+      let expectConfig = false;
+      let expectConfigEnv = false;
       let sub = null;
       let options = true;
+      let cleanForce = false;
+      let cleanDryRun = false;
+      let restoreStaged = false;
+      let restoreWorktree = false;
+      let restoreBroad = false;
+      let configReadOnly = false;
+      const configPos = [];
       for (const [, redirect, separator, word] of rest.matchAll(tokens)) {
         if (separator || word?.startsWith('#')) break;
         if (word && !redirected) {
           const arg = word.replace(/["']/g, '');
-          if (skipNext) {
+          if (expectConfig) {
+            expectConfig = false;
+            const eq = arg.indexOf('=');
+            const key = eq >= 0 ? arg.slice(0, eq) : arg;
+            const val = eq >= 0 ? arg.slice(eq + 1) : 'true';
+            if (isDangerousGitConfig(key, val, true)) {
+              return `Blocked by safety hook: dangerous git config '${key}' is prohibited.`;
+            }
+          } else if (expectConfigEnv) {
+            expectConfigEnv = false;
+            const eq = arg.indexOf('=');
+            const key = eq >= 0 ? arg.slice(0, eq) : arg;
+            if (isDangerousGitConfig(key, '', true, { unknownValue: true })) {
+              return `Blocked by safety hook: dangerous git config '${key}' via --config-env is prohibited.`;
+            }
+          } else if (skipNext) {
             skipNext = false;
           } else if (sub === null) {
             if (arg === '--') break;
             if (arg.startsWith('-')) {
-              if (GIT_GLOBAL_VALUE_OPTS.has(arg.toLowerCase())) skipNext = true;
+              const lower = arg.toLowerCase();
+              if (arg === '-c') expectConfig = true;
+              else if (arg.startsWith('-c') && arg.length > 2 && !arg.startsWith('--')) {
+                const body = arg.slice(2);
+                const eq = body.indexOf('=');
+                const key = eq >= 0 ? body.slice(0, eq) : body;
+                const val = eq >= 0 ? body.slice(eq + 1) : 'true';
+                if (isDangerousGitConfig(key, val, true)) {
+                  return `Blocked by safety hook: dangerous git config '${key}' is prohibited.`;
+                }
+              } else if (lower === '--config-env') expectConfigEnv = true;
+              else if (lower.startsWith('--config-env=')) {
+                const body = arg.slice('--config-env='.length);
+                const eq = body.indexOf('=');
+                const key = eq >= 0 ? body.slice(0, eq) : body;
+                if (isDangerousGitConfig(key, '', true, { unknownValue: true })) {
+                  return `Blocked by safety hook: dangerous git config '${key}' via --config-env is prohibited.`;
+                }
+              } else if (GIT_GLOBAL_VALUE_OPTS.has(arg) || GIT_GLOBAL_VALUE_OPTS.has(lower)) {
+                skipNext = true;
+              }
             } else {
               sub = arg.toLowerCase();
-              if (sub !== 'push' && sub !== 'reset') break;
+              if (!['push', 'reset', 'clean', 'checkout', 'restore', 'config', 'add'].includes(sub)) break;
             }
           } else if (sub === 'reset') {
             if (options && arg === '--') options = false;
-            else if (options && arg.toLowerCase() === '--hard') return true;
+            else if (options && arg.toLowerCase() === '--hard') {
+              return `Blocked by safety hook: destructive command '${command}' is prohibited.`;
+            }
           } else if (sub === 'push') {
             if (options && arg === '--') options = false;
             else if (options && arg.startsWith('-')) {
               const lower = arg.toLowerCase();
               // --mirror force-updates and deletes remote refs, like --force.
-              if (lower.startsWith('--force') || lower === '--mirror' || (!lower.startsWith('-o') && /^-[a-z0-9]*f/i.test(arg))) return true;
+              if (lower.startsWith('--force') || lower === '--mirror' || (!lower.startsWith('-o') && /^-[a-z0-9]*f/i.test(arg))) {
+                return `Blocked by safety hook: destructive command '${command}' is prohibited.`;
+              }
               if (GIT_PUSH_VALUE_OPTS.has(lower)) skipNext = true;
             } else if (/^\+\S/.test(arg)) {
-              return true;
+              return `Blocked by safety hook: destructive command '${command}' is prohibited.`;
+            }
+          } else if (sub === 'clean') {
+            if (options && arg === '--') options = false;
+            else if (options && arg.startsWith('-')) {
+              const lower = arg.toLowerCase();
+              if (lower === '--force') cleanForce = true;
+              else if (lower === '--dry-run') cleanDryRun = true;
+              else if (lower === '--exclude') skipNext = true;
+              else if (!lower.startsWith('--')) {
+                // Walk short flags left-to-right and stop at `-e`, which consumes the rest of the token as a pattern.
+                for (let k = 1; k < arg.length; k += 1) {
+                  const flag = arg[k];
+                  if (flag === 'e') {
+                    if (k === arg.length - 1) skipNext = true;
+                    break;
+                  }
+                  if (flag === 'f') cleanForce = true;
+                  else if (flag === 'n') cleanDryRun = true;
+                }
+              }
+            }
+          } else if (sub === 'checkout') {
+            if (options && arg === '--') options = false;
+            else if (options && arg.startsWith('-')) {
+              if (GIT_CHECKOUT_VALUE_OPTS.has(arg) || GIT_CHECKOUT_VALUE_OPTS.has(arg.toLowerCase())) skipNext = true;
+            } else if (isBroadGitPathspec(arg)) {
+              return `Blocked by safety hook: destructive command '${command}' is prohibited.`;
+            }
+          } else if (sub === 'restore') {
+            if (options && arg === '--') options = false;
+            else if (options && arg.startsWith('-')) {
+              const lower = arg.toLowerCase();
+              if (lower === '--staged') restoreStaged = true;
+              else if (lower === '--worktree') restoreWorktree = true;
+              else if (GIT_RESTORE_VALUE_OPTS.has(arg) || GIT_RESTORE_VALUE_OPTS.has(lower)) skipNext = true;
+              else if (!lower.startsWith('--')) {
+                // Walk short flags left-to-right and stop at `-s`, which consumes the rest of the token as tree-ish.
+                for (let k = 1; k < arg.length; k += 1) {
+                  const flag = arg[k];
+                  if (flag === 's') {
+                    if (k === arg.length - 1) skipNext = true;
+                    break;
+                  }
+                  if (flag === 'S') restoreStaged = true;
+                  else if (flag === 'W') restoreWorktree = true;
+                }
+              }
+            } else if (isBroadGitPathspec(arg)) {
+              restoreBroad = true;
+            }
+          } else if (sub === 'config') {
+            if (options && arg === '--') options = false;
+            else if (options && arg.startsWith('-')) {
+              const lower = arg.toLowerCase();
+              if (GIT_CONFIG_READ_OPTS.has(lower)) configReadOnly = true;
+              else if (GIT_CONFIG_VALUE_OPTS.has(lower)) skipNext = true;
+            } else {
+              configPos.push(arg);
+            }
+          } else if (sub === 'add') {
+            if (options && arg === '--') options = false;
+            else if (options && arg.startsWith('-')) {
+              if (GIT_ADD_VALUE_OPTS.has(arg.toLowerCase())) skipNext = true;
+            } else if (isRealEnvPath(arg)) {
+              return `Blocked by safety hook: staging secret file '${arg}' via git add is prohibited.`;
             }
           }
         }
         redirected = Boolean(redirect);
       }
-      return false;
-    });
-  });
+      if (sub === 'clean' && cleanForce && !cleanDryRun) {
+        return `Blocked by safety hook: destructive command '${command}' is prohibited.`;
+      }
+      if (sub === 'restore' && restoreBroad && (restoreWorktree || !restoreStaged)) {
+        return `Blocked by safety hook: destructive command '${command}' is prohibited.`;
+      }
+      if (sub === 'config' && !configReadOnly) {
+        const isSetSub = configPos[0]?.toLowerCase() === 'set';
+        const key = isSetSub ? configPos[1] : configPos[0];
+        const val = isSetSub ? configPos[2] : configPos[1];
+        const hasVal = isSetSub ? configPos.length >= 3 : configPos.length >= 2;
+        if (isDangerousGitConfig(key, val, hasVal)) {
+          return `Blocked by safety hook: dangerous git config '${key}' is prohibited.`;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+const REMOTE_DOWNLOADERS = new Set(['curl', 'wget', 'invoke-webrequest', 'iwr', 'invoke-restmethod', 'irm']);
+const REMOTE_EXEC_SINKS = new Set([
+  'sh', 'bash', 'zsh', 'dash', 'ash', 'ksh', 'fish', 'pwsh', 'powershell', 'cmd', 'eval', 'iex', 'invoke-expression',
+]);
+const REMOTE_DOWNLOADER_HINT_RE = /(?:(?<![\w.-])(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)(?:\.exe)?(?![\w.-])|\.downloadstring\s*\()/i;
+
+/** Unquotes a shell word, properly unescaping `\"`/`\\` inside double quotes (and PowerShell `` `" `` / `""` / `''`). */
+function unquoteShellArg(word, isPs = false) {
+  if (typeof word !== 'string' || word.length < 2) return String(word ?? '');
+  if (word[0] === "'" && word.at(-1) === "'") {
+    const inner = word.slice(1, -1);
+    return isPs ? inner.replace(/''/g, "'") : inner;
+  }
+  if (word[0] === '"' && word.at(-1) === '"') {
+    const inner = word.slice(1, -1);
+    let out = '';
+    for (let i = 0; i < inner.length; i += 1) {
+      const c = inner[i];
+      if (!isPs && c === '\\' && i + 1 < inner.length && '"\\$`'.includes(inner[i + 1])) {
+        out += inner[i + 1];
+        i += 1;
+      } else if (isPs && c === '`' && i + 1 < inner.length && '"`$'.includes(inner[i + 1])) {
+        out += inner[i + 1];
+        i += 1;
+      } else if (isPs && c === '"' && inner[i + 1] === '"') {
+        out += '"';
+        i += 1;
+      } else {
+        out += c;
+      }
+    }
+    return out;
+  }
+  return unquotePlain(word);
+}
+
+function normalizeCmdName(raw) {
+  let word = unquoteShellArg(String(raw ?? '').trim(), false);
+  word = word.replace(/^[\\&]+/, '');
+  let base = word.split(/[\\/]/).at(-1).replace(/^[a-z]:/i, '').toLowerCase();
+  if (base.endsWith('.exe')) base = base.slice(0, -4);
+  return base;
+}
+
+/** Splits a shell string into top-level tokens respecting POSIX/PowerShell quotes, `$(...)`, and `{ ... }` groups. */
+function lexSimpleShell(text) {
+  const tokens = [];
+  const n = text.length;
+  let i = 0;
+  while (i < n) {
+    while (i < n && (text[i] === ' ' || text[i] === '\t' || text[i] === '\r')) i += 1;
+    if (i >= n) break;
+    const ch = text[i];
+    if (ch === '<' && text[i + 1] === '#') {
+      const close = text.indexOf('#>', i + 2);
+      i = close < 0 ? n : close + 2;
+      continue;
+    }
+    if (ch === '#' && (i === 0 || /[\s;&|(){}]/.test(text[i - 1]))) {
+      const nl = text.indexOf('\n', i + 1);
+      if (nl < 0) break;
+      tokens.push({ type: 'sep', text: '\n' });
+      i = nl + 1;
+      continue;
+    }
+    if (ch === '\n' || ch === ';') {
+      tokens.push({ type: 'sep', text: ch });
+      i += 1;
+      continue;
+    }
+    if (ch === '&' && text[i + 1] === '&') {
+      tokens.push({ type: 'sep', text: '&&' });
+      i += 2;
+      continue;
+    }
+    if (ch === '|' && text[i + 1] === '|') {
+      tokens.push({ type: 'sep', text: '||' });
+      i += 2;
+      continue;
+    }
+    if (ch === '|') {
+      tokens.push({ type: 'pipe', text: '|' });
+      i += 1;
+      continue;
+    }
+    const redir = text.slice(i).match(/^(\d*(?:&>>?|>>?\||>>?&?|<<<|<<-?|<+))/);
+    if (redir && !(redir[0] === '<' && text[i + 1] === '(')) {
+      tokens.push({ type: 'redir', text: redir[1] });
+      i += redir[1].length;
+      continue;
+    }
+    if (ch === '&' && text[i + 1] !== '>') {
+      tokens.push({ type: 'sep', text: '&' });
+      i += 1;
+      continue;
+    }
+    const start = i;
+    while (i < n) {
+      const c = text[i];
+      if (c === ' ' || c === '\t' || c === '\r' || c === '\n' || c === ';' || c === '|') break;
+      if (c === '&' && (text[i + 1] === '&' || text[i + 1] === '>' || i > start)) break;
+      if ((c === '>' || (c === '<' && text[i + 1] !== '(')) && !(c === '<' && text[i + 1] === '#')) break;
+      if (c === "'") {
+        i += 1;
+        while (i < n) {
+          if (text[i] === "'") { i += 1; break; }
+          i += 1;
+        }
+      } else if (c === '"') {
+        i += 1;
+        while (i < n) {
+          if ((text[i] === '\\' || text[i] === '`') && i + 1 < n) i += 2;
+          else if (text[i] === '"') { i += 1; break; }
+          else i += 1;
+        }
+      } else if ((c === '$' || c === '<' || c === '>') && text[i + 1] === '(') {
+        i += 2;
+        let depth = 1;
+        let q = null;
+        while (i < n && depth > 0) {
+          const p = text[i];
+          if (q === "'") {
+            if (p === "'") q = null;
+            i += 1;
+          } else if (q === '"') {
+            if ((p === '\\' || p === '`') && i + 1 < n) i += 2;
+            else { if (p === '"') q = null; i += 1; }
+          } else if (p === "'" || p === '"') {
+            q = p;
+            i += 1;
+          } else if (p === '(') {
+            depth += 1;
+            i += 1;
+          } else if (p === ')') {
+            depth -= 1;
+            i += 1;
+          } else {
+            i += 1;
+          }
+        }
+      } else if (c === '(') {
+        i += 1;
+        let depth = 1;
+        let q = null;
+        while (i < n && depth > 0) {
+          const p = text[i];
+          if (q === "'") {
+            if (p === "'") q = null;
+            i += 1;
+          } else if (q === '"') {
+            if ((p === '\\' || p === '`') && i + 1 < n) i += 2;
+            else { if (p === '"') q = null; i += 1; }
+          } else if (p === "'" || p === '"') {
+            q = p;
+            i += 1;
+          } else if (p === '(') {
+            depth += 1;
+            i += 1;
+          } else if (p === ')') {
+            depth -= 1;
+            i += 1;
+          } else {
+            i += 1;
+          }
+        }
+      } else if (c === '\\' && i + 1 < n) {
+        i += 2;
+      } else {
+        i += 1;
+      }
+    }
+    if (i > start) tokens.push({ type: 'word', text: text.slice(start, i) });
+    else i += 1;
+  }
+  return tokens;
+}
+
+/** Splits lexed shell tokens into pipelines, preserving `{ ...; }` brace groups as single pipeline stages. */
+function splitPipelines(tokens) {
+  const pipelines = [];
+  let currentPipeline = [];
+  let currentCmd = [];
+  let braceDepth = 0;
+  for (const tok of tokens) {
+    if (tok.type === 'word') {
+      if (tok.text === '{') braceDepth += 1;
+      else if (tok.text === '}' && braceDepth > 0) braceDepth -= 1;
+      currentCmd.push(tok);
+    } else if (braceDepth > 0) {
+      currentCmd.push(tok);
+    } else if (tok.type === 'sep') {
+      if (currentCmd.length) currentPipeline.push(currentCmd);
+      if (currentPipeline.length) pipelines.push(currentPipeline);
+      currentCmd = [];
+      currentPipeline = [];
+    } else if (tok.type === 'pipe') {
+      if (currentCmd.length) currentPipeline.push(currentCmd);
+      currentCmd = [];
+    } else {
+      currentCmd.push(tok);
+    }
+  }
+  if (currentCmd.length) currentPipeline.push(currentCmd);
+  if (currentPipeline.length) pipelines.push(currentPipeline);
+  return pipelines;
+}
+
+/** Resolves the effective command name and remaining words of a simple command (skipping env assignments & wrappers). */
+function unwrapSimpleCommand(cmdTokens) {
+  const words = [];
+  let redirected = false;
+  for (const tok of cmdTokens) {
+    if (tok.type === 'redir') { redirected = true; continue; }
+    if (redirected) { redirected = false; continue; }
+    if (tok.type === 'word') words.push(tok.text);
+  }
+  let idx = 0;
+  while (idx < words.length) {
+    const plain = unquotePlain(words[idx]);
+    if (SHELL_RUNNER_ASSIGNMENT_RE.test(plain)) { idx += 1; continue; }
+    const name = normalizeCmdName(words[idx]);
+    if (SHELL_RUNNER_WRAPPERS.has(name)) {
+      idx += 1;
+      while (idx < words.length) {
+        const opt = unquotePlain(words[idx]);
+        if (!SHELL_RUNNER_OPTION_RE.test(opt) && !SHELL_RUNNER_ASSIGNMENT_RE.test(opt)) break;
+        idx += 1;
+      }
+      continue;
+    }
+    return { name, args: words.slice(idx + 1) };
+  }
+  return { name: '', args: [] };
+}
+
+/** Extracts inner command strings from `sh -c "..."`, `bash -c '...'`, `pwsh -Command "..."`, `eval "..."`, etc. */
+function extractShellRunnerPayloads(command, depth = 0) {
+  if (depth > 2) return [];
+  const unfolded = command.replace(/\\\r?\n/g, ' ').replace(/`\r?\n/g, ' ');
+  const pipelines = splitPipelines(lexSimpleShell(unfolded));
+  const payloads = [];
+  const seen = new Set([command]);
+  const addPayload = (inner) => {
+    if (!inner || !inner.trim() || seen.has(inner)) return;
+    seen.add(inner);
+    payloads.push(inner);
+    for (const nested of extractShellRunnerPayloads(inner, depth + 1)) {
+      if (!seen.has(nested)) {
+        seen.add(nested);
+        payloads.push(nested);
+      }
+    }
+  };
+  for (const pipeline of pipelines) {
+    for (const cmdTokens of pipeline) {
+      const { name, args } = unwrapSimpleCommand(cmdTokens);
+      if (!SHELL_RUNNER_NAMES.has(name) || !args.length) continue;
+      // Unquote under both POSIX and PowerShell outer-shell escaping rules so cross-shell calls
+      // (e.g. `pwsh -Command "echo ... > \".env\""` from bash, or `bash -c "echo ... > `".env`""` from PowerShell) are caught.
+      if (name === 'eval' || name === 'iex' || name === 'invoke-expression') {
+        addPayload(args.map((arg) => unquoteShellArg(arg, false)).join(' '));
+        addPayload(args.map((arg) => unquoteShellArg(arg, true)).join(' '));
+      } else {
+        for (let i = 0; i < args.length; i += 1) {
+          const opt = unquotePlain(args[i]).toLowerCase();
+          if (['-c', '-lc', '-command', '/c'].includes(opt) && i + 1 < args.length) {
+            addPayload(unquoteShellArg(args[i + 1], false));
+            addPayload(unquoteShellArg(args[i + 1], true));
+            break;
+          }
+        }
+      }
+    }
+  }
+  return payloads;
+}
+
+/** True when a pipeline stage executes a remote downloader directly or inside a grouped subshell `(...)` / `{ ...; }`. */
+function stageHasDownloader(cmdTokens, name) {
+  if (REMOTE_DOWNLOADERS.has(name)) return true;
+  const firstWord = cmdTokens.find((tok) => tok.type === 'word')?.text ?? '';
+  if (firstWord === '{' || /^\(?\$?\(/.test(firstWord) || firstWord.startsWith('(')) {
+    const stageText = cmdTokens.map((tok) => tok.text).join(' ');
+    return REMOTE_DOWNLOADER_HINT_RE.test(stageText);
+  }
+  return false;
+}
+
+/** Blocks piped remote shell execution (`curl|wget|iwr|irm ... | sh|bash|iex` and `iex (irm ...)` / `bash <(curl ...)`). */
+function remoteShellExecBlock(command) {
+  const candidates = [command, ...extractShellRunnerPayloads(command)];
+  for (const candidate of candidates) {
+    const unfolded = candidate.replace(/\\\r?\n/g, ' ').replace(/`\r?\n/g, ' ');
+    const pipelines = splitPipelines(lexSimpleShell(unfolded));
+    for (const pipeline of pipelines) {
+      let sawDownloader = false;
+      for (const cmdTokens of pipeline) {
+        const { name, args } = unwrapSimpleCommand(cmdTokens);
+        if (stageHasDownloader(cmdTokens, name)) {
+          sawDownloader = true;
+          continue;
+        }
+        if (sawDownloader && REMOTE_EXEC_SINKS.has(name)) {
+          return 'Blocked by safety hook: piped remote shell execution is prohibited.';
+        }
+        if ((REMOTE_EXEC_SINKS.has(name) || name === 'source' || name === '.') && args.length) {
+          const joined = args.join(' ');
+          if (/(?:<\(|\$\(|`|^\()/.test(joined) && REMOTE_DOWNLOADER_HINT_RE.test(joined)) {
+            return 'Blocked by safety hook: remote shell execution is prohibited.';
+          }
+        }
+      }
+    }
+  }
+  return null;
+}
+
+const OUTPUT_REDIR_RE = /^(?:\d+|&)?>>?\|?$/;
+const SHELL_COPY_MOVE_CMDS = new Set(['cp', 'mv', 'install', 'copy-item', 'cpi', 'move-item', 'mi']);
+const SHELL_PS_WRITE_CMDS = new Set(['set-content', 'sc', 'add-content', 'ac', 'out-file']);
+const SHELL_COPY_VALUE_OPTS = new Set(['-t', '--target-directory', '-s', '--suffix']);
+const PS_DEST_OPT_RE = /^-(?:d(?:e(?:s(?:t(?:i(?:n(?:a(?:t(?:i(?:o(?:n)?)?)?)?)?)?)?)?)?)?)(?::(.*))?$/i;
+const PS_COPY_SOURCE_OPT_RE = /^-(?:p(?:a(?:t(?:h)?)?)?|l(?:i(?:t(?:e(?:r(?:a(?:l(?:p(?:a(?:t(?:h)?)?)?)?)?)?)?)?)?)?|lp)(?::.*)?$/i;
+const PS_COPY_OTHER_VALUE_OPT_RE = /^-(?:filter|include|exclude|credential|erroraction|ea|warningaction|wa|outvariable|ov)(?::.*)?$/i;
+const PS_WRITE_PATH_OPT_RE = /^-(?:p(?:a(?:t(?:h)?)?)?|l(?:i(?:t(?:e(?:r(?:a(?:l(?:p(?:a(?:t(?:h)?)?)?)?)?)?)?)?)?)?|f(?:i(?:l(?:e(?:p(?:a(?:t(?:h)?)?)?)?)?)?)?|lp)(?::(.*))?$/i;
+const PS_WRITE_VALUE_OPT_RE = /^-(?:e(?:n(?:c(?:o(?:d(?:i(?:n(?:g)?)?)?)?)?)?)?|v(?:a(?:l(?:u(?:e)?)?)?)?|s(?:t(?:r(?:e(?:a(?:m)?)?)?)?)?|d(?:e(?:l(?:i(?:m(?:i(?:t(?:e(?:r)?)?)?)?)?)?)?)?|w(?:i(?:d(?:t(?:h)?)?)?)?|in(?:p(?:u(?:t(?:o(?:b(?:j(?:e(?:c(?:t)?)?)?)?)?)?)?)?)?|filter|include|exclude|credential|erroraction|ea|warningaction|wa|outvariable|ov)$/i;
+
+/** Blocks shell redirections and file-writing commands targeting real `.env`, `.git/` (except `info/exclude`), or `~/.gitconfig`. */
+function shellSensitiveWriteBlock(command) {
+  const checkTarget = (rawTarget) => {
+    const target = unquoteShellArg(String(rawTarget ?? '').trim(), false);
+    if (!target) return null;
+    if (isRealEnvPath(target)) {
+      return `Blocked by safety hook: shell write to secret file '${target}' is prohibited.`;
+    }
+    if (isGitInternalOrConfigPath(target)) {
+      return `Blocked by safety hook: modifying git internal/config file '${target}' is prohibited.`;
+    }
+    return null;
+  };
+  const candidates = [command, ...extractShellRunnerPayloads(command)];
+  for (const candidate of candidates) {
+    const unfolded = candidate.replace(/\\\r?\n/g, ' ').replace(/`\r?\n/g, ' ');
+    const pipelines = splitPipelines(lexSimpleShell(unfolded));
+    for (const pipeline of pipelines) {
+      for (const cmdTokens of pipeline) {
+        // 1. Check output redirections on this command.
+        for (let i = 0; i < cmdTokens.length; i += 1) {
+          const tok = cmdTokens[i];
+          if (tok.type === 'redir' && OUTPUT_REDIR_RE.test(tok.text) && cmdTokens[i + 1]?.type === 'word') {
+            const hit = checkTarget(cmdTokens[i + 1].text);
+            if (hit) return hit;
+          }
+        }
+        // 2. Check file-writing commands (`tee`, `sed -i`, `cp`, `mv`, `dd of=`, PS write cmdlets).
+        const { name, args } = unwrapSimpleCommand(cmdTokens);
+        if (!name || !args.length) continue;
+        if (name === 'tee') {
+          let opts = true;
+          for (const raw of args) {
+            const arg = unquoteShellArg(raw, false);
+            if (opts && arg === '--') { opts = false; continue; }
+            if (opts && arg.startsWith('-')) continue;
+            const hit = checkTarget(arg);
+            if (hit) return hit;
+          }
+        } else if (name === 'sed') {
+          let inPlace = false;
+          let hasExplicitExpr = false;
+          let skipNext = false;
+          let opts = true;
+          const pos = [];
+          for (const raw of args) {
+            const arg = unquoteShellArg(raw, false);
+            if (skipNext) { skipNext = false; continue; }
+            if (opts && arg === '--') { opts = false; continue; }
+            if (opts && arg.startsWith('-')) {
+              if (arg === '-i' || arg.startsWith('-i') || arg === '--in-place' || arg.startsWith('--in-place=')) inPlace = true;
+              else if (!arg.startsWith('--') && /i/.test(arg.slice(1))) inPlace = true;
+              if (arg === '-e' || arg === '-f' || arg === '--expression' || arg === '--file') {
+                hasExplicitExpr = true;
+                skipNext = true;
+              } else if (arg.startsWith('--expression=') || arg.startsWith('--file=')) {
+                hasExplicitExpr = true;
+              }
+            } else {
+              pos.push(arg);
+            }
+          }
+          if (inPlace) {
+            const targets = hasExplicitExpr ? pos : pos.slice(1);
+            for (const target of targets) {
+              const hit = checkTarget(target);
+              if (hit) return hit;
+            }
+          }
+        } else if (SHELL_COPY_MOVE_CMDS.has(name)) {
+          const isPsCopy = ['copy-item', 'cpi', 'move-item', 'mi'].includes(name);
+          let opts = true;
+          let expectDest = false;
+          let skipNext = false;
+          let hasExplicitSource = false;
+          let explicitDest = null;
+          const pos = [];
+          for (const raw of args) {
+            const arg = unquoteShellArg(raw, isPsCopy);
+            if (expectDest) { expectDest = false; explicitDest = arg; continue; }
+            if (skipNext) { skipNext = false; continue; }
+            if (opts && arg === '--') { opts = false; continue; }
+            if (opts && arg.startsWith('-')) {
+              const lower = arg.toLowerCase();
+              const psDest = isPsCopy ? arg.match(PS_DEST_OPT_RE) : null;
+              if (psDest) {
+                if (psDest[1] !== undefined && psDest[1] !== '') explicitDest = psDest[1];
+                else expectDest = true;
+              } else if (lower === '-t' || lower === '--target-directory') {
+                expectDest = true;
+              } else if (lower.startsWith('--target-directory=')) {
+                explicitDest = arg.slice('--target-directory='.length);
+              } else if (SHELL_COPY_VALUE_OPTS.has(lower)) {
+                skipNext = true;
+              } else if (isPsCopy && PS_COPY_SOURCE_OPT_RE.test(arg)) {
+                hasExplicitSource = true;
+                if (!arg.includes(':') || arg.endsWith(':')) skipNext = true;
+              } else if (isPsCopy && PS_COPY_OTHER_VALUE_OPT_RE.test(arg)) {
+                if (!arg.includes(':') || arg.endsWith(':')) skipNext = true;
+              }
+            } else {
+              pos.push(arg);
+            }
+          }
+          const dest = explicitDest ?? (hasExplicitSource ? pos[0] : (pos.length >= 2 ? pos.at(-1) : null));
+          if (dest) {
+            const hit = checkTarget(dest);
+            if (hit) return hit;
+          }
+        } else if (SHELL_PS_WRITE_CMDS.has(name)) {
+          let expectPath = false;
+          let skipNext = false;
+          let explicitPath = null;
+          const pos = [];
+          for (const raw of args) {
+            const arg = unquoteShellArg(raw, true);
+            if (expectPath) { expectPath = false; explicitPath = arg; continue; }
+            if (skipNext) { skipNext = false; continue; }
+            if (arg.startsWith('-')) {
+              const m = arg.match(PS_WRITE_PATH_OPT_RE);
+              if (m) {
+                if (m[1] !== undefined && m[1] !== '') explicitPath = m[1];
+                else expectPath = true;
+              } else {
+                const colon = arg.indexOf(':');
+                const optName = colon >= 0 ? arg.slice(0, colon) : arg;
+                if ((colon < 0 || arg.endsWith(':')) && PS_WRITE_VALUE_OPT_RE.test(optName)) {
+                  skipNext = true;
+                }
+              }
+            } else {
+              pos.push(arg);
+            }
+          }
+          const target = explicitPath ?? pos[0];
+          if (target) {
+            const hit = checkTarget(target);
+            if (hit) return hit;
+          }
+        } else if (name === 'dd') {
+          for (const raw of args) {
+            const arg = unquoteShellArg(raw, false);
+            if (/^of=/i.test(arg)) {
+              const hit = checkTarget(arg.slice(3));
+              if (hit) return hit;
+            }
+          }
+        }
+      }
+    }
+  }
+  return null;
 }
 
 const PS_REMOVE_RE = /(?:(?<![\w.-])(?:[a-z0-9_.]*\\)?remove-item|(?<![\w./\\-])(?:ri|rd|rmdir|del|erase))["']?(?=[\s<>])/gi;
@@ -1108,7 +2155,173 @@ function acpBashBlock(command) {
   return acpDialectBlock(command, false, posixCleanInline) ?? acpDialectBlock(command, true, posixCleanInline);
 }
 
+function shellCommandBlock(command) {
+  const gitReason = gitCommandBlock(command);
+  if (gitReason) return gitReason;
+  if (removesProtected(command)) {
+    return `Blocked by safety hook: destructive command '${command}' is prohibited.`;
+  }
+  const remoteReason = remoteShellExecBlock(command);
+  if (remoteReason) return remoteReason;
+  const writeReason = shellSensitiveWriteBlock(command);
+  if (writeReason) return writeReason;
+  return acpBashBlock(command);
+}
+
+const DEFAULT_GUARD_LOG_MAX_BYTES = 512 * 1024;
+const SECRET_VALUE_RE = /\b(?:sk-[a-z0-9_-]{8,}|gh[pousr]_[a-z0-9_]{8,}|github_pat_[a-z0-9_]{8,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{16,}|xox[baprs]-[0-9A-Za-z-]{8,})\b|Bearer\s+[A-Za-z0-9._~+/=-]{8,}|-----BEGIN [A-Z ]+PRIVATE KEY-----/gi;
+const URL_CREDENTIAL_RE = /([a-z][a-z0-9+.-]*:\/\/[^/\s:@"'`]*):([^@\s"'`]+)@/gi;
+const SENSITIVE_ASSIGN_RE = /\b([A-Z0-9_]*(?:SECRET|TOKEN|PASS(?:WORD|WD)?|API_?KEY|PRIVATE_?KEY|CREDENTIAL|AUTH|DSN|CONN(?:ECTION)?_?(?:STR|STRING|URL|URI)?|(?:DATABASE|DB|REDIS|MONGO|POSTGRES|MYSQL|AMQP)_?(?:URL|URI|DSN)|JWT|COOKIE|SESSION)[A-Z0-9_]*)\s*=\s*(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s;&|()]+)/gi;
+
+const cleanLogText = (value, max = 120) => String(value ?? '')
+  .replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ')
+  .replace(URL_CREDENTIAL_RE, '$1:[REDACTED]@')
+  .replace(SECRET_VALUE_RE, '[REDACTED]')
+  .replace(SENSITIVE_ASSIGN_RE, '$1=[REDACTED]')
+  .trim()
+  .slice(0, max);
+
+/** Resolves a regular file directly inside `configDir` without following symlinks. Returns null if unsafe. */
+function safeConfigFile(configDir, name) {
+  try {
+    const rootStat = fs.lstatSync(configDir, { throwIfNoEntry: false });
+    if (!rootStat || rootStat.isSymbolicLink() || !rootStat.isDirectory()) return null;
+    const realRoot = fs.realpathSync(configDir);
+    const file = path.join(realRoot, name);
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (stat && (stat.isSymbolicLink() || !stat.isFile() || fs.realpathSync(file) !== file)) return null;
+    return file;
+  } catch {
+    return null;
+  }
+}
+
+/** Records a lightweight, symlink-safe heartbeat timestamp when PreToolUse / PreSkillShellCommand fires. Never throws. */
+function recordGuardSeen(configDir, event) {
+  try {
+    const file = safeConfigFile(configDir, GUARD_SEEN_FILE);
+    if (!file) return;
+    const body = `${JSON.stringify({
+      schemaVersion: 1,
+      lastSeenAt: new Date().toISOString(),
+      hook: 'pre-tool-use',
+      event,
+    })}\n`;
+    writeFileAtomic(file, body);
+  } catch {
+    // Observability must never fail or block the tool call.
+  }
+}
+
+/** Derives a short rule category from the block reason string. */
+function classifyRule(reason) {
+  const lower = String(reason ?? '').toLowerCase();
+  if (lower.includes('exceeded') && lower.includes('bytes')) return 'payload-limit';
+  if (lower.includes('tool_input') || lower.includes('target of') || lower.includes('arguments of')) return 'invalid-shape';
+  if (lower.includes('secret/credential')) return 'secret-file';
+  if (lower.includes('shell write to secret') || lower.includes('staging secret file')) return 'env-shell-write';
+  if (lower.includes('net-new lint/type suppression')) return 'suppression';
+  if (lower.includes('git internal/config') || lower.includes('dangerous git config') || lower.includes('git_config_')) return 'git-tamper';
+  if (lower.includes('remote shell execution')) return 'remote-shell';
+  if (lower.includes('destructive command')) return 'destructive-command';
+  if (lower.includes('acp-mcp-call')) return 'acp-delegate';
+  if (lower.includes('fast-mode')) return 'fast-mode';
+  if (lower.includes('cooldown')) return 'cooldown';
+  if (lower.includes('availability')) return 'availability';
+  if (lower.includes('plan hook')) return 'plan-restricted';
+  if (lower.includes('allowlist')) return 'allowlist';
+  return 'safety';
+}
+
+/** Produces a secret-safe snippet for the block log (never logs file contents, `.env` write payloads, or delegate prompts). */
+function safeBlockSnippet(payload, rule, reason) {
+  if (!isObject(payload) || rule === 'payload-limit' || rule === 'invalid-shape') return '';
+  // Never log arbitrary shell write bodies targeting `.env` (any variable value could be a secret); log only the target path.
+  if (rule === 'env-shell-write') {
+    const targetMatch = String(reason ?? '').match(/'([^']+)'/);
+    return targetMatch ? cleanLogText(targetMatch[1], 120) : '[redacted]';
+  }
+  const eventName = str(prop(payload, 'hook_event_name'));
+  const tool = str(prop(payload, 'tool_name'));
+  const input = prop(payload, 'tool_input');
+  if (same(eventName, 'PreSkillShellCommand')) {
+    const cmd = str(prop(payload, 'command') ?? (isObject(input) ? prop(input, 'command') : ''));
+    return cleanLogText(cmd, 120);
+  }
+  if (!isObject(input)) return '';
+  if (['edit', 'write', 'multiedit'].includes(tool.toLowerCase())) {
+    return cleanLogText(str(prop(input, 'file_path')), 120);
+  }
+  if (same(tool, 'bash')) {
+    return cleanLogText(str(prop(input, 'command')), 120);
+  }
+  if (/delegate_task/i.test(tool) || TOOL_CALL_RE.test(tool)) {
+    const target = isObject(prop(input, 'target')) ? prop(input, 'target') : (isObject(prop(input, 'arguments')) ? prop(input, 'arguments') : input);
+    const nested = isObject(prop(target, 'target')) ? prop(target, 'target') : target;
+    const provider = str(prop(nested, 'provider') ?? prop(nested, 'providerInstanceId'));
+    const model = str(prop(nested, 'model'));
+    return cleanLogText([provider, model].filter(Boolean).join(':'), 120);
+  }
+  return '';
+}
+
+/** Appends one sanitized, secret-scrubbed block record to rotated `<configDir>/auto-build-guard.jsonl`. Never throws. */
+function recordGuardBlock(configDir, { event, tool, reason, payload }) {
+  try {
+    const file = safeConfigFile(configDir, GUARD_LOG_FILE);
+    const rotated = safeConfigFile(configDir, `${GUARD_LOG_FILE}.1`);
+    if (!file || !rotated) return;
+    const rule = classifyRule(reason);
+    const snippet = safeBlockSnippet(payload, rule, reason);
+    const entry = {
+      ts: new Date().toISOString(),
+      event: cleanLogText(event, 40),
+      tool: cleanLogText(tool, 60) || undefined,
+      rule,
+      reason: cleanLogText(reason, 160),
+      ...(snippet ? { snippet } : {}),
+    };
+    const line = `${JSON.stringify(entry)}\n`;
+    let limit = DEFAULT_GUARD_LOG_MAX_BYTES;
+    try {
+      const cfg = loadConfig(configDir);
+      if (Number.isInteger(cfg.telemetry?.maxBytes) && cfg.telemetry.maxBytes > 0) {
+        limit = Math.min(cfg.telemetry.maxBytes, DEFAULT_GUARD_LOG_MAX_BYTES);
+      }
+    } catch {
+      // Use default cap when config cannot be read.
+    }
+    withFileLock(file, (stillHeld) => {
+      const lockedFile = safeConfigFile(configDir, GUARD_LOG_FILE);
+      const lockedRotated = safeConfigFile(configDir, `${GUARD_LOG_FILE}.1`);
+      if (!lockedFile || !lockedRotated || !stillHeld()) return;
+      const size = fs.statSync(lockedFile, { throwIfNoEntry: false })?.size ?? 0;
+      if (size > 0 && size + Buffer.byteLength(line) > limit) {
+        try {
+          retryBusy(() => fs.renameSync(lockedFile, lockedRotated));
+        } catch {
+          // Best-effort rotation; still append below.
+        }
+      }
+      if (!stillHeld()) return;
+      retryBusy(() => fs.appendFileSync(lockedFile, line));
+    }, { timeoutMs: 500 });
+  } catch {
+    // Logging must never prevent or alter the guard block.
+  }
+}
+
 function blockReason(payload) {
+  const eventName = str(prop(payload, 'hook_event_name'));
+  if (same(eventName, 'PreSkillShellCommand')) {
+    const input = prop(payload, 'tool_input');
+    if (input !== undefined && !isObject(input)) {
+      return "Blocked by safety hook: tool_input of 'PreSkillShellCommand' is not an object.";
+    }
+    const command = str(prop(payload, 'command') ?? (isObject(input) ? prop(input, 'command') : undefined));
+    if (!command) return null;
+    return shellCommandBlock(command);
+  }
   const problem = payloadProblem(payload);
   if (problem) return `Blocked by safety hook: ${problem}.`;
   const tool = str(prop(payload, 'tool_name'));
@@ -1118,20 +2331,20 @@ function blockReason(payload) {
 
   if (['edit', 'write', 'multiedit'].includes(tool.toLowerCase())) {
     const file = str(prop(input, 'file_path'));
-    const stripped = stripNtfsStream(file);
-    const candidates = stripped === file ? [file] : [file, stripped];
-    if (candidates.some((candidate) => SECRET_PATHS.some((pattern) => pattern.test(candidate)))) {
+    if (isSecretFilePath(file)) {
       return `Blocked by safety hook: modifying secret/credential file '${file}' is prohibited.`;
     }
+    if (isGitInternalOrConfigPath(file)) {
+      return `Blocked by safety hook: modifying git internal/config file '${file}' is prohibited.`;
+    }
+    const suppressReason = suppressionBlock(tool, input, file, str(prop(payload, 'cwd')) || undefined);
+    if (suppressReason) return suppressReason;
   }
 
   if (same(tool, 'bash')) {
     const command = str(prop(input, 'command'));
-    if (isDestructiveGit(command) || removesProtected(command)) {
-      return `Blocked by safety hook: destructive command '${command}' is prohibited.`;
-    }
-    const acpReason = acpBashBlock(command);
-    if (acpReason) return acpReason;
+    const shellReason = shellCommandBlock(command);
+    if (shellReason) return shellReason;
   }
 
   if (/delegate_task/i.test(tool)) return delegateBlock(tool, input);
@@ -1140,21 +2353,35 @@ function blockReason(payload) {
 }
 
 try {
+  const configDir = configDirOf(import.meta.url);
   let payload;
   try {
     payload = await readPayload({ throwOnLimit: true });
   } catch (error) {
     if (error?.code === 'EPAYLOAD_TOO_LARGE') {
+      const reason = `Blocked by safety hook: hook input exceeded ${MAX_PAYLOAD_BYTES} bytes.`;
+      recordGuardSeen(configDir, 'PreToolUse');
+      recordGuardBlock(configDir, { event: 'PreToolUse', tool: '', reason, payload: null });
       process.exitCode = 2;
-      process.stderr.write(`Blocked by safety hook: hook input exceeded ${MAX_PAYLOAD_BYTES} bytes.\n`);
+      process.stderr.write(`${reason}\n`);
       payload = undefined;
     } else {
       throw error;
     }
   }
   if (payload !== undefined) {
+    const eventName = same(str(prop(payload, 'hook_event_name')), 'PreSkillShellCommand')
+      ? 'PreSkillShellCommand'
+      : 'PreToolUse';
+    if (payload !== null) recordGuardSeen(configDir, eventName);
     const reason = blockReason(payload);
     if (reason) {
+      recordGuardBlock(configDir, {
+        event: eventName,
+        tool: str(prop(payload, 'tool_name')) || (eventName === 'PreSkillShellCommand' ? 'PreSkillShellCommand' : ''),
+        reason,
+        payload,
+      });
       // exitCode (not process.exit) lets stderr flush before the process ends.
       process.exitCode = 2;
       process.stderr.write(`${reason}\n`);

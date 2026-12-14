@@ -194,3 +194,22 @@ test('CLI finish supports repeatable --lesson and --lesson=--value flags and --j
   const missingVal = box.cli('finish', '--status', 'DONE', '--lesson');
   assert.equal(missingVal.status, 2);
 });
+
+test('finishRun preserves and normalizes path-scoped lesson prefixes', (t) => {
+  const box = sandbox(t);
+  write(box.path('auto-build.config.json'), config());
+  const res = finishRun({
+    configDir: box.target,
+    cwd: box.dir,
+    status: 'STOPPED',
+    lessons: [
+      '[hooks/**, lib\\policy.mjs] never import lib from hooks',
+      '[applies-to: lib/preflight.mjs] keep preflight deterministic',
+    ],
+    now: NOW,
+  });
+  assert.deepEqual(res.lessonsAdded, [
+    '- 2026-12-07 [hooks/**, lib/policy.mjs] never import lib from hooks',
+    '- 2026-12-07 [lib/preflight.mjs] keep preflight deterministic',
+  ]);
+});

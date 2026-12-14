@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
-import { AVAILABILITY_FILE, COOLDOWN_FILE, LEDGER_FILE, QUOTA_FILE } from '../hooks/_shared.mjs';
+import {
+  AVAILABILITY_FILE, COOLDOWN_FILE, GUARD_LOG_FILE, GUARD_SEEN_FILE, LEDGER_FILE, QUOTA_FILE,
+} from '../hooks/_shared.mjs';
 import { MANIFEST_FILE } from '../lib/manifest.mjs';
 import { PACKAGE_VERSION } from '../lib/paths.mjs';
 import { computeHealthWarnings, formatStatus, gatherStatus } from '../lib/status.mjs';
@@ -248,4 +250,38 @@ test('computeHealthWarnings includes rotated .1 ledger and respects minimum 5-di
   assert.equal(warnings[0].dispatches, 5);
   assert.equal(warnings[0].rejections, 3);
   assert.equal(warnings[0].rate, 0.6);
+});
+
+test('gatherStatus summarizes guard heartbeat and 7-day blocks across rotated block log', async (t) => {
+  const box = sandbox(t);
+  assert.equal(box.cli('init', '--yes', '--claude-tier', 'pro').status, 0);
+  write(box.path(GUARD_SEEN_FILE), {
+    schemaVersion: 1,
+    lastSeenAt: new Date(NOW - 30 * 60_000).toISOString(),
+    hook: 'pre-tool-use',
+    event: 'PreToolUse',
+  });
+  const recent1 = new Date(NOW - 2 * HOUR).toISOString();
+  const recent2 = new Date(NOW - HOUR).toISOString();
+  const old = new Date(NOW - 10 * 24 * HOUR).toISOString();
+  write(box.path(`${GUARD_LOG_FILE}.1`), `${[
+    JSON.stringify({ ts: old, event: 'PreToolUse', tool: 'Write', rule: 'secret-file', reason: 'too old' }),
+    JSON.stringify({ ts: recent1, event: 'PreToolUse', tool: 'Write', rule: 'secret-file', reason: 'blocked .env' }),
+  ].join('\n')}\n`);
+  write(box.path(GUARD_LOG_FILE), `${[
+    JSON.stringify({ ts: recent2, event: 'PreSkillShellCommand', tool: 'PreSkillShellCommand', rule: 'remote-shell', reason: 'blocked curl | sh' }),
+    'not valid json',
+  ].join('\n')}\n`);
+
+  const status = await gatherStatus({ configDir: box.target, cwd: box.dir, now: NOW });
+  assert.equal(status.guards.observed, true);
+  assert.equal(status.guards.ageHours, 0.5);
+  assert.equal(status.guards.blocks7d, 2);
+  assert.deepEqual(status.guards.byRule, { 'remote-shell': 1, 'secret-file': 1 });
+  assert.equal(status.guards.recent.length, 2);
+  assert.equal(status.guards.recent[0].rule, 'remote-shell');
+  assert.equal(status.guards.error, null);
+
+  const formatted = formatStatus(status);
+  assert.match(formatted, /^guards: observed \(0\.5h ago\); 2 block\(s\) in last 7d \(remote-shell: 1, secret-file: 1\)$/m);
 });
