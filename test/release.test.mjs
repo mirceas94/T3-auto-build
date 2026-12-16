@@ -29,7 +29,7 @@ test('package identity, dependencies, and packed file exclusions', () => {
   for (const value of [pkg.repository.url, pkg.homepage, pkg.bugs.url]) assert.match(value, /github\.com\/mirceas94\/T3-auto-build/);
   for (const k of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'bundledDependencies']) assert.ok(!pkg[k] || (Array.isArray(pkg[k]) ? pkg[k].length === 0 : Object.keys(pkg[k]).length === 0), `${k} must be empty`);
   for (const f of pkg.files) {
-    assert.doesNotMatch(f, /^(\.\/)?(\.github|\.claude|assets|test|SECURITY\.md|CONTRIBUTING\.md)(\/|$)/);
+    assert.doesNotMatch(f, /^(\.\/)?(\.github|\.claude|assets|docs|test|SECURITY\.md|CONTRIBUTING\.md)(\/|$)/);
     assert.ok(fs.existsSync(path.join(ROOT, f)), `files entry "${f}" does not exist`);
   }
   assert.deepEqual([...pkg.files].sort(), ['CHANGELOG.md', 'bin', 'core', 'hooks', 'lib', 'presets', 'skills']);
@@ -92,7 +92,10 @@ test('links into this repository resolve to files and headings', () => {
   const prose = (file) => read(file).replace(/\r\n/g, '\n').replace(/^[ \t]*(\x60{3}|~{3})[\s\S]*?^[ \t]*\1[ \t]*$/gm, '');
   const github = ['.github', path.join('.github', 'ISSUE_TEMPLATE')].flatMap((dir) => fs.readdirSync(path.join(ROOT, dir))
     .filter((name) => /\.(md|yml)$/.test(name)).map((name) => path.join(dir, name)));
-  const docs = ['README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', ...github]
+  const guides = fs.existsSync(path.join(ROOT, 'docs'))
+    ? fs.readdirSync(path.join(ROOT, 'docs')).filter((name) => name.endsWith('.md')).map((name) => path.join('docs', name))
+    : [];
+  const docs = ['README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', ...guides, ...github]
     .filter((name) => fs.existsSync(path.join(ROOT, name)));
   const own = /^https:\/\/(?:github\.com\/mirceas94\/T3-auto-build\/(?:blob|tree)\/main|raw\.githubusercontent\.com\/mirceas94\/T3-auto-build\/main)\//;
   const broken = [];
