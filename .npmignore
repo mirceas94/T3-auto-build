@@ -5,6 +5,7 @@ node_modules/
 .github/
 .ruff_cache/
 assets/
+docs/
 test/
 research_notes/
 reports/
